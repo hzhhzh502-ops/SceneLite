@@ -40,6 +40,17 @@ class MonitorService : Service(), Monitor.Listener {
     }
 
     private lateinit var nm: NotificationManager
+    private var lastKey = ""
+    private val piFlags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    private val menuPi: PendingIntent by lazy {
+        PendingIntent.getService(this, 1, Intent(this, MonitorService::class.java).setAction(ACTION_MENU), piFlags)
+    }
+    private val openPi: PendingIntent by lazy {
+        PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java), piFlags)
+    }
+    private val stopPi: PendingIntent by lazy {
+        PendingIntent.getService(this, 3, Intent(this, MonitorService::class.java).setAction(ACTION_STOP), piFlags)
+    }
     private lateinit var overlay: OverlayManager
 
     override fun onCreate() {
@@ -55,6 +66,7 @@ class MonitorService : Service(), Monitor.Listener {
         } else {
             startForeground(NID, n)
         }
+        BatteryRecorder.start(this)
         overlay = OverlayManager(this)
         overlay.restore()
         Monitor.addListener(this, this)
@@ -70,7 +82,11 @@ class MonitorService : Service(), Monitor.Listener {
 
     override fun onSnapshot(s: Snapshot) {
         if (!running) return
-        try { nm.notify(NID, build(s)) } catch (_: Exception) {}
+        val key = s.fgPkg + "|" + Fmt.f2(s.powerW) + "|" + s.cpuTotal + "|" + s.gpuUsage + "|" + s.fps + "|" + s.battPct + "|" + Fmt.f1(s.battTemp)
+        if (key != lastKey) {
+            lastKey = key
+            try { nm.notify(NID, build(s)) } catch (_: Exception) {}
+        }
         overlay.update(s)
     }
 
@@ -78,6 +94,8 @@ class MonitorService : Service(), Monitor.Listener {
         running = false
         Monitor.removeListener(this)
         Monitor.setFpsWanted("hud", false)
+        Monitor.setFastWanted("hud", false)
+        BatteryRecorder.stop()
         overlay.destroy()
         super.onDestroy()
     }
@@ -87,16 +105,7 @@ class MonitorService : Service(), Monitor.Listener {
     @Suppress("DEPRECATION")
     private fun build(s: Snapshot?): Notification {
         val canOverlay = Settings.canDrawOverlays(this)
-        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        val menuPi = PendingIntent.getService(
-            this, 1, Intent(this, MonitorService::class.java).setAction(ACTION_MENU), flags
-        )
-        val tap = if (canOverlay) menuPi else PendingIntent.getActivity(
-            this, 2, Intent(this, MainActivity::class.java), flags
-        )
-        val stopPi = PendingIntent.getService(
-            this, 3, Intent(this, MonitorService::class.java).setAction(ACTION_STOP), flags
-        )
+        val tap = if (canOverlay) menuPi else openPi
 
         val title: String
         val l1: String
@@ -105,7 +114,7 @@ class MonitorService : Service(), Monitor.Listener {
             title = "Scene Lite"
             l1 = "正在启动监控…"
         } else {
-            title = (if (s.fgLabel.isNotEmpty()) s.fgLabel else "Scene Lite") + "  ·  " + Fmt.f2(s.powerW) + " W"
+            title = (if (s.fgLabel.isNotEmpty()) s.fgLabel else "Scene Lite") + "  ·  " + Fmt.watts(s.charging, s.powerW)
             l1 = (if (s.charging) "充电 " else "放电 ") + abs(s.currentMa) + " mA · " +
                 Fmt.f2(s.voltageMv / 1000f) + " V · 电池 " + Fmt.f1(s.battTemp) + "°C"
             val sb = StringBuilder()

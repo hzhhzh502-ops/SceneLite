@@ -47,6 +47,7 @@ object Guard {
         protectedPkgs = s
     }
 
+    /** 0 = 普通第三方应用；1 = 系统应用 / 当前前台；2 = 系统关键进程（停止风险高）。 */
     fun level(p: Proc, fg: String): Int {
         if (p.name in blockedNames || p.name.startsWith("/")) return 2
         if (p.uid < 10000 && p.pkg.isEmpty()) return 2
@@ -55,6 +56,9 @@ object Guard {
         if (fg.isNotEmpty() && p.pkg == fg) return 1
         return 0
     }
+
+    /** 清理后台时自动跳过的应用（只有 level 0 才会被批量清理）。 */
+    fun cleanable(p: Proc, fg: String): Boolean = p.uid >= 10000 && p.pkg.isNotEmpty() && level(p, fg) == 0
 }
 
 object ProcActions {
@@ -81,6 +85,8 @@ class ProcSampler(private val ctx: Context) {
     private val labels = HashMap<String, String>()
     private val pkgRe = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
     private val ignore = setOf("ps", "cat", "sh", "grep", "toybox", "echo")
+    private val reWs = Regex("\\s+")
+    private val reUid = Regex("u(\\d+)_(a|i)(\\d+)")
 
     /** 需要 root；失败返回 null。 */
     fun sample(): List<Proc>? {
@@ -110,7 +116,7 @@ class ProcSampler(private val ctx: Context) {
         val dt = (now - prevTime) / 1000f
         val result = ArrayList<Proc>()
         for (l in psLines) {
-            val p = l.trim().split(Regex("\\s+"))
+            val p = l.trim().split(reWs)
             if (p.size < 4) continue
             val pid = p[0].toIntOrNull() ?: continue          // 跳过表头
             val rss = p[2].toLongOrNull() ?: continue
@@ -132,7 +138,7 @@ class ProcSampler(private val ctx: Context) {
 
     private fun parseUid(s: String): Int {
         s.toIntOrNull()?.let { return it % 100000 }
-        val m = Regex("u(\\d+)_(a|i)(\\d+)").find(s)
+        val m = reUid.find(s)
         if (m != null) {
             val base = if (m.groupValues[2] == "a") 10000 else 90000
             return base + (m.groupValues[3].toIntOrNull() ?: 0)
@@ -148,5 +154,143 @@ class ProcSampler(private val ctx: Context) {
         } catch (_: Exception) {
             pkg
         }
+    }
+}
+
+
+/** 单个进程的详细信息（读自 /proc 下该 PID 的各个文件）。 */
+data class ProcDetail(
+    val pid: Int,
+    val ppid: Int,
+    val uid: Int,
+    val name: String,
+    val state: String,
+    val rssKb: Long,
+    val shrKb: Long,
+    val swapKb: Long,
+    val cmdline: String,
+    val cpuset: String,
+    val cgroup: String,
+    val cpus: String,
+    val oomAdj: String,
+    val oomScoreAdj: String,
+    val cpuAvg: Float,
+    val threads: Int
+)
+
+data class ThreadInfo(val tid: Int, val name: String, val cpu: Float)
+
+object ProcInspector {
+    private val reWs = Regex("\\s+")
+
+    private fun statusKb(status: String, key: String): Long {
+        for (l in status.lineSequence()) {
+            if (l.startsWith("$key:")) {
+                return l.substring(key.length + 1).trim().split(reWs).firstOrNull()?.toLongOrNull() ?: 0L
+            }
+        }
+        return 0L
+    }
+
+    private fun statusStr(status: String, key: String): String {
+        for (l in status.lineSequence()) {
+            if (l.startsWith("$key:")) return l.substring(key.length + 1).trim()
+        }
+        return ""
+    }
+
+    fun load(pid: Int): ProcDetail? {
+        val out = RootShell.run(
+            "P=$pid\n" +
+                "echo '##STATUS'; cat /proc/\$P/status 2>/dev/null\n" +
+                "echo '##CMD'; tr '\\0' ' ' < /proc/\$P/cmdline 2>/dev/null; echo\n" +
+                "echo '##CPUSET'; cat /proc/\$P/cpuset 2>/dev/null\n" +
+                "echo '##CGROUP'; cat /proc/\$P/cgroup 2>/dev/null\n" +
+                "echo '##OOMADJ'; cat /proc/\$P/oom_adj 2>/dev/null\n" +
+                "echo '##OOMSCORE'; cat /proc/\$P/oom_score_adj 2>/dev/null\n" +
+                "echo '##STAT'; cat /proc/\$P/stat 2>/dev/null\n" +
+                "echo '##UP'; cat /proc/uptime 2>/dev/null",
+            8000
+        ) ?: return null
+
+        val sec = HashMap<String, StringBuilder>()
+        var cur = ""
+        for (l in out.lineSequence()) {
+            if (l.startsWith("##")) { cur = l.substring(2).trim(); sec[cur] = StringBuilder(); continue }
+            sec[cur]?.append(l)?.append('\n')
+        }
+        val status = sec["STATUS"]?.toString().orEmpty()
+        if (status.isBlank()) return null
+
+        // CPU(AVG)：进程累计 CPU 时间 / 进程已运行时间
+        var avg = 0f
+        val stat = sec["STAT"]?.toString().orEmpty().trim()
+        val up = sec["UP"]?.toString().orEmpty().trim().split(reWs).firstOrNull()?.toFloatOrNull()
+        val rp = stat.lastIndexOf(')')
+        if (rp > 0 && rp + 2 <= stat.length && up != null) {
+            val f = stat.substring(rp + 2).split(' ')
+            if (f.size > 19) {
+                val ticks = (f[11].toLongOrNull() ?: 0L) + (f[12].toLongOrNull() ?: 0L)
+                val start = (f[19].toLongOrNull() ?: 0L) / 100f
+                val alive = up - start
+                if (alive > 0.5f) avg = ticks / 100f / alive * 100f
+            }
+        }
+
+        val uidField = statusStr(status, "Uid").split(reWs).firstOrNull()?.toIntOrNull() ?: 0
+        return ProcDetail(
+            pid = pid,
+            ppid = statusStr(status, "PPid").toIntOrNull() ?: 0,
+            uid = uidField,
+            name = statusStr(status, "Name"),
+            state = statusStr(status, "State"),
+            rssKb = statusKb(status, "VmRSS"),
+            shrKb = statusKb(status, "RssFile") + statusKb(status, "RssShmem"),
+            swapKb = statusKb(status, "VmSwap"),
+            cmdline = sec["CMD"]?.toString().orEmpty().trim(),
+            cpuset = sec["CPUSET"]?.toString().orEmpty().trim(),
+            cgroup = sec["CGROUP"]?.toString().orEmpty().trim(),
+            cpus = statusStr(status, "Cpus_allowed_list"),
+            oomAdj = sec["OOMADJ"]?.toString().orEmpty().trim(),
+            oomScoreAdj = sec["OOMSCORE"]?.toString().orEmpty().trim(),
+            cpuAvg = avg,
+            threads = statusStr(status, "Threads").toIntOrNull() ?: 0
+        )
+    }
+
+    private fun readThreadTicks(pid: Int): Pair<Map<Int, Long>, Map<Int, String>> {
+        val out = RootShell.run("cat /proc/$pid/task/*/stat 2>/dev/null", 8000)
+            ?: return Pair(emptyMap(), emptyMap())
+        val ticks = HashMap<Int, Long>()
+        val names = HashMap<Int, String>()
+        for (l in out.lineSequence()) {
+            val lp = l.indexOf('(')
+            val rp = l.lastIndexOf(')')
+            if (lp <= 0 || rp < lp || rp + 2 > l.length) continue
+            val tid = l.substring(0, lp).trim().toIntOrNull() ?: continue
+            val f = l.substring(rp + 2).split(' ')
+            if (f.size < 13) continue
+            ticks[tid] = (f[11].toLongOrNull() ?: 0L) + (f[12].toLongOrNull() ?: 0L)
+            names[tid] = l.substring(lp + 1, rp)
+        }
+        return Pair(ticks, names)
+    }
+
+    /** 采样两次（间隔 600ms）得到各线程当前 CPU 占用。 */
+    fun threads(pid: Int): List<ThreadInfo> {
+        val t0 = SystemClock.elapsedRealtime()
+        val (a, names) = readThreadTicks(pid)
+        if (a.isEmpty()) return emptyList()
+        try { Thread.sleep(600) } catch (_: InterruptedException) {}
+        val (b, names2) = readThreadTicks(pid)
+        val dt = (SystemClock.elapsedRealtime() - t0) / 1000f
+        val list = ArrayList<ThreadInfo>()
+        for ((tid, t1) in b) {
+            val t = a[tid] ?: continue
+            val cpu = if (dt > 0.1f) (t1 - t) / dt else 0f
+            list.add(ThreadInfo(tid, names2[tid] ?: names[tid] ?: "?", if (cpu < 0f) 0f else cpu))
+        }
+        list.sortByDescending { it.cpu }
+        return list
     }
 }

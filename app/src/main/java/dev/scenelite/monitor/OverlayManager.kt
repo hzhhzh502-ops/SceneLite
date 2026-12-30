@@ -48,54 +48,68 @@ class OverlayManager(private val ctx: Context) {
         val params = newParams().apply {
             gravity = Gravity.TOP or Gravity.START
             x = dp(10)
-            y = dp(90 + hid * 150)
+            y = dp(40 + hid * 70)
         }
         val body = TextView(ctx).apply {
-            textSize = if (hid == 1) 22f else 12f
-            setTextColor(Theme.text)
+            textSize = if (hid == 1) 16f else 10f
+            setTextColor(Theme.hudText)
             setTypeface(Typeface.MONOSPACE, if (hid == 1) Typeface.BOLD else Typeface.NORMAL)
+            setLineSpacing(0f, 0.95f)
         }
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            background = Theme.rounded(0xE6121826.toInt(), dp(12))
-            setPadding(dp(10), dp(6), dp(10), dp(8))
+            background = Theme.rounded(0xCC121826.toInt(), dp(8))
+            if (hid == 1) setPadding(dp(8), dp(3), dp(8), dp(3)) else setPadding(dp(7), dp(4), dp(7), dp(5))
         }
 
         init {
-            val head = LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+            // 帧率小窗只有一个数字，没有标题栏；长按关闭。其余小窗带小标题和 ✕
+            if (hid != 1) {
+                val head = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                val title = TextView(ctx).apply {
+                    text = TITLES[hid]
+                    textSize = 8f
+                    setTextColor(Theme.hudAccent)
+                }
+                val close = TextView(ctx).apply {
+                    text = "✕"
+                    textSize = 10f
+                    setTextColor(Theme.hudSub)
+                    setPadding(dp(12), dp(1), 0, dp(1))
+                    setOnClickListener { hide(hid, true) }
+                }
+                head.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                head.addView(close)
+                root.addView(head)
             }
-            val title = TextView(ctx).apply {
-                text = TITLES[hid]
-                textSize = 10f
-                setTextColor(Theme.accent)
-            }
-            val close = TextView(ctx).apply {
-                text = "✕"
-                textSize = 13f
-                setTextColor(Theme.sub)
-                setPadding(dp(16), dp(2), 0, dp(2))
-                setOnClickListener { hide(hid, true) }
-            }
-            head.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            head.addView(close)
-            root.addView(head)
             root.addView(body)
 
             var sx = 0f
             var sy = 0f
             var ox = 0
             var oy = 0
+            var downAt = 0L
+            var moved = false
+            val slop = dp(8)
             root.setOnTouchListener { _, e ->
                 when (e.action) {
                     MotionEvent.ACTION_DOWN -> {
                         sx = e.rawX; sy = e.rawY; ox = params.x; oy = params.y
+                        downAt = System.currentTimeMillis(); moved = false
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        params.x = ox + (e.rawX - sx).toInt()
-                        params.y = oy + (e.rawY - sy).toInt()
+                        val dx = e.rawX - sx
+                        val dy = e.rawY - sy
+                        if (Math.abs(dx) > slop || Math.abs(dy) > slop) moved = true
+                        params.x = ox + dx.toInt()
+                        params.y = oy + dy.toInt()
                         try { wm.updateViewLayout(root, params) } catch (_: Exception) {}
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (hid == 1 && !moved && System.currentTimeMillis() - downAt > 700L) hide(hid, true)
                     }
                 }
                 true
@@ -138,11 +152,16 @@ class OverlayManager(private val ctx: Context) {
 
     private fun syncFps() {
         Monitor.setFpsWanted("hud", huds.containsKey(1))
+        Monitor.setFastWanted("hud", huds.isNotEmpty())
     }
 
     fun update(s: Snapshot) {
+        if (huds.isEmpty()) return
         main.post {
-            for (h in huds.values) h.body.text = render(h.hid, s)
+            for (h in huds.values) {
+                val t = render(h.hid, s)
+                if (h.body.text.toString() != t) h.body.text = t
+            }
         }
     }
 
@@ -153,28 +172,41 @@ class OverlayManager(private val ctx: Context) {
         }
     }
 
+    private fun shortName(n: String): String = when (n) {
+        "内存 DDR" -> "DDR"
+        "机身/外壳" -> "机身"
+        "电源/充电" -> "电源"
+        "基带/射频" -> "基带"
+        "相机/视频" -> "相机"
+        else -> n
+    }
+
     private fun render(id: Int, s: Snapshot): String {
         when (id) {
             0 -> {
-                if (!s.rootOk) return "需要 Root 授权"
-                if (s.tempGroups.isEmpty()) return "未读到温度节点"
-                return s.tempGroups.joinToString("\n") { it.first + "  " + Fmt.f1(it.second) + "°C" }
+                val sb = StringBuilder()
+                sb.append(Fmt.watts(s.charging, s.powerW))
+                if (!s.rootOk) return sb.append("\n需要 Root").toString()
+                var i = 0
+                for (g in s.tempGroups) {
+                    if (i % 2 == 0) sb.append('\n') else sb.append("  ")
+                    sb.append(shortName(g.first)).append(' ').append(Fmt.f1(g.second)).append('°')
+                    i++
+                }
+                return sb.toString()
             }
             1 -> {
-                if (!s.rootOk) return "需要 Root 授权"
-                val f = if (s.fps < 0) "—" else s.fps.toString()
-                val app = if (s.fgLabel.isEmpty()) "" else "\n" + s.fgLabel
-                return "FPS $f$app"
+                return if (!s.rootOk || s.fps < 0) "--" else s.fps.toString()
             }
             else -> {
-                if (!s.rootOk) return "需要 Root 授权"
+                if (!s.rootOk) return "需要 Root"
                 val sb = StringBuilder()
-                sb.append("CPU  ").append(Fmt.pct(s.cpuTotal)).append('\n')
-                val g = if (s.gpuFreqMhz > 0) "  " + s.gpuFreqMhz + "MHz" else ""
-                sb.append("GPU  ").append(Fmt.pct(s.gpuUsage)).append(g)
+                sb.append("CPU ").append(Fmt.pct(s.cpuTotal))
+                sb.append("  GPU ").append(Fmt.pct(s.gpuUsage))
+                if (s.gpuFreqMhz > 0) sb.append(' ').append(s.gpuFreqMhz).append("MHz")
                 s.cores.forEachIndexed { i, c ->
                     sb.append(if (i % 4 == 0) '\n' else ' ')
-                    sb.append('C').append(i).append(' ').append(c.usage).append('%')
+                    sb.append(c.usage).append('%')
                 }
                 return sb.toString()
             }
@@ -198,7 +230,7 @@ class OverlayManager(private val ctx: Context) {
             card.addView(TextView(ctx).apply {
                 text = "Scene Lite · 悬浮监控"
                 textSize = 13f
-                setTextColor(Theme.accent)
+                setTextColor(Theme.hudAccent)
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, 0, 0, dp(6))
             })
@@ -252,7 +284,7 @@ class OverlayManager(private val ctx: Context) {
                 text = badge
                 textSize = 16f
                 gravity = Gravity.CENTER
-                setTextColor(Theme.accent)
+                setTextColor(Theme.hudAccent)
                 setTypeface(null, Typeface.BOLD)
             },
             LinearLayout.LayoutParams(dp(30), LinearLayout.LayoutParams.WRAP_CONTENT)
@@ -260,7 +292,7 @@ class OverlayManager(private val ctx: Context) {
         r.addView(TextView(ctx).apply {
             text = caption
             textSize = 15f
-            setTextColor(Theme.text)
+            setTextColor(Theme.hudText)
         })
         return r
     }
