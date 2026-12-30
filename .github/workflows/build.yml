@@ -6,9 +6,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Unzip project
-        run: unzip -o SceneLite.zip
+      - uses: actions/checkout@v4p
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -19,8 +17,8 @@ jobs:
         with:
           gradle-version: 8.11.1
       - name: Build
-        run: cd SceneLite && gradle assembleDebug --no-daemon
+        run: gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: SceneLite-apk
-          path: SceneLite/app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/debug/*.apk
