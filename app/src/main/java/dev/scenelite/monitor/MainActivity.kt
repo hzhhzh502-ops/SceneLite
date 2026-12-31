@@ -15,7 +15,12 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.BatteryManager
+import android.os.Environment
+import android.os.StatFs
 import android.os.SystemClock
+import android.text.Editable
+import android.text.TextWatcher
 import android.graphics.drawable.Drawable
 import android.provider.Settings
 import android.view.Gravity
@@ -24,6 +29,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.BaseAdapter
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -79,6 +85,17 @@ class MainActivity : Activity(), Monitor.Listener {
     private lateinit var tvUptime: TextView
     private lateinit var tvFps: TextView
     private lateinit var tvFpsSub: TextView
+    private lateinit var tvFpsStats: TextView
+    private lateinit var fpsChart: FpsChartView
+    private val fpsHist = ArrayList<Int>()
+    private lateinit var tempBox: LinearLayout
+    private var tempSig = ""
+    private lateinit var barStorage: BarView
+    private lateinit var tvStorage: TextView
+    private lateinit var tvStorageSub: TextView
+    private lateinit var tvNetDown: TextView
+    private lateinit var tvNetUp: TextView
+    private lateinit var tvLoad: TextView
     private val appIcons = HashMap<String, Drawable?>()
 
     // ---- 进程页 ----
@@ -88,11 +105,18 @@ class MainActivity : Activity(), Monitor.Listener {
     private lateinit var btnSortCpu: Button
     private val adapter = ProcAdapter()
     private var sortMode = 0
+    private var procQuery = ""
     private var procs: List<Proc> = emptyList()
     private var procBusy = false
     private lateinit var sampler: ProcSampler
 
+    // ---- 设备页 ----
+    private val deviceVals = HashMap<String, TextView>()
+
     // ---- 设置页 ----
+    private val hudSwitches = ArrayList<Switch>()
+    private val intervalBtns = ArrayList<Button>()
+    private var syncingSwitches = false
     private lateinit var tvOverlay: TextView
     private lateinit var tvNotif: TextView
     private lateinit var tvRootState: TextView
@@ -122,7 +146,7 @@ class MainActivity : Activity(), Monitor.Listener {
         BatteryLog.load(this)
         usagePage = UsagePage(this)
         chargePage = ChargePage(this)
-        pages = listOf(buildOverview(), buildProcesses(), usagePage.view, chargePage.view, buildSettings())
+        pages = listOf(buildOverview(), buildProcesses(), usagePage.view, chargePage.view, buildDevice(), buildSettings())
         for (p in pages) frame.addView(p, FrameLayout.LayoutParams(MATCH, MATCH))
         root.addView(buildTopBar(), LinearLayout.LayoutParams(MATCH, WRAP))
         root.addView(frame, LinearLayout.LayoutParams(MATCH, 0, 1f))
@@ -193,7 +217,7 @@ class MainActivity : Activity(), Monitor.Listener {
     internal fun card(title: String): LinearLayout {
         val c = LinearLayout(this)
         c.orientation = LinearLayout.VERTICAL
-        c.background = Theme.rounded(Theme.card, dp(16))
+        c.background = Theme.rounded(Theme.card, dp(18))
         c.setPadding(dp(16), dp(14), dp(16), dp(14))
         c.addView(tv(title, 12f, Theme.sub, true))
         return c
@@ -229,8 +253,8 @@ class MainActivity : Activity(), Monitor.Listener {
     private fun plainCard(): LinearLayout {
         val c = LinearLayout(this)
         c.orientation = LinearLayout.VERTICAL
-        c.background = Theme.rounded(Theme.card, dp(16))
-        c.setPadding(dp(16), dp(14), dp(16), dp(14))
+        c.background = Theme.rounded(Theme.card, dp(18))
+        c.setPadding(dp(16), dp(16), dp(16), dp(16))
         return c
     }
 
@@ -380,19 +404,72 @@ class MainActivity : Activity(), Monitor.Listener {
         tvUptime = tv("", 16f, Theme.sub, true)
         sc.addView(tvUptime, lp(18))
         sc.addView(tv(Build.MANUFACTURER + " " + Build.MODEL, 13f, Theme.sub), lp(18))
+        tvLoad = tv("", 13f, Theme.sub)
+        sc.addView(tvLoad, lp(6))
         val scl = LinearLayout.LayoutParams(0, MATCH, 1f)
         scl.leftMargin = dp(6)
         bottom.addView(sc, scl)
         col.addView(bottom, lp(12))
 
-        // ---- 帧率 ----
+        // ---- 温度分组（点卡片看全部温区）----
+        val temp = plainCard()
+        val tempHead = LinearLayout(this)
+        tempHead.orientation = LinearLayout.HORIZONTAL
+        tempHead.gravity = Gravity.CENTER_VERTICAL
+        tempHead.addView(tv("温度", 12f, Theme.sub, true), LinearLayout.LayoutParams(0, WRAP, 1f))
+        tempHead.addView(tv("全部温区 ›", 12f, Theme.accent, true))
+        temp.addView(tempHead)
+        tempBox = LinearLayout(this)
+        tempBox.orientation = LinearLayout.VERTICAL
+        temp.addView(tempBox, lp(8))
+        temp.setOnClickListener { showAllTemps() }
+        col.addView(temp, lp(12))
+
+        // ---- 帧率（当前 + 近 60 次历史曲线 + 平均/最低/最高）----
         val fps = plainCard()
         fps.addView(tv("前台应用帧率", 12f, Theme.sub, true))
-        tvFps = tv("--", 28f, Theme.text, true)
-        fps.addView(tvFps, lp(4))
+        val fpsRow = LinearLayout(this)
+        fpsRow.orientation = LinearLayout.HORIZONTAL
+        fpsRow.gravity = Gravity.BOTTOM
+        tvFps = tv("--", 34f, Theme.text, true)
+        fpsRow.addView(tvFps)
+        val fpsUnit = tv(" FPS", 14f, Theme.sub, true)
+        fpsUnit.setPadding(0, 0, 0, dp(6))
+        fpsRow.addView(fpsUnit)
+        tvFpsStats = tv("", 12f, Theme.sub, false, true)
+        tvFpsStats.gravity = Gravity.END
+        tvFpsStats.setPadding(0, 0, 0, dp(6))
+        fpsRow.addView(tvFpsStats, LinearLayout.LayoutParams(0, WRAP, 1f))
+        fps.addView(fpsRow, lp(2))
+        fpsChart = FpsChartView(this)
+        fps.addView(fpsChart, LinearLayout.LayoutParams(MATCH, dp(72)))
         tvFpsSub = tv("", 12f, Theme.sub)
-        fps.addView(tvFpsSub)
+        fps.addView(tvFpsSub, lp(6))
         col.addView(fps, lp(12))
+
+        // ---- 存储 ----
+        val storage = plainCard()
+        storage.addView(iconRow(R.drawable.ic_storage, tv("存储", 12f, Theme.sub, true)))
+        barStorage = bar()
+        barStorage.fixedColor = Theme.accent
+        storage.addView(barStorage, barLp(10))
+        tvStorage = tv("—", 14f, Theme.text)
+        storage.addView(tvStorage, lp(6))
+        tvStorageSub = tv("", 12f, Theme.sub)
+        storage.addView(tvStorageSub, lp(2))
+        col.addView(storage, lp(12))
+
+        // ---- 网络速率 ----
+        val net = plainCard()
+        net.addView(iconRow(R.drawable.ic_net, tv("网络速率（全局）", 12f, Theme.sub, true)))
+        val netRow = LinearLayout(this)
+        netRow.orientation = LinearLayout.HORIZONTAL
+        tvNetDown = tv("↓ —", 18f, Theme.text, true, true)
+        tvNetUp = tv("↑ —", 18f, Theme.text, true, true)
+        netRow.addView(tvNetDown, LinearLayout.LayoutParams(0, WRAP, 1f))
+        netRow.addView(tvNetUp, LinearLayout.LayoutParams(0, WRAP, 1f))
+        net.addView(netRow, lp(8))
+        col.addView(net, lp(12))
 
         return sv
     }
@@ -491,9 +568,88 @@ class MainActivity : Activity(), Monitor.Listener {
         val up = SystemClock.elapsedRealtime() / 1000
         tvUptime.text = "已开机  " + String.format(java.util.Locale.US, "%02d:%02d:%02d", up / 3600, (up % 3600) / 60, up % 60)
 
-        // 帧率
+        tvLoad.text = if (s.loadAvg >= 0f) "负载 " + Fmt.f2(s.loadAvg) else ""
+
+        // 温度分组：签名没变就不重建，避免每秒重排
+        val sig = s.tempGroups.joinToString("|") { it.first + "=" + Fmt.f1(it.second) }
+        if (sig != tempSig) {
+            tempSig = sig
+            tempBox.removeAllViews()
+            if (s.tempGroups.isEmpty()) {
+                tempBox.addView(tv(if (s.rootOk) "未读到温度传感器" else "需要 Root 才能读取温度", 13f, Theme.sub))
+            } else {
+                var rowBox: LinearLayout? = null
+                for (i in s.tempGroups.indices) {
+                    if (i % 3 == 0) {
+                        val r = LinearLayout(this)
+                        r.orientation = LinearLayout.HORIZONTAL
+                        tempBox.addView(r, lp(if (i == 0) 0 else 10))
+                        rowBox = r
+                    }
+                    val g = s.tempGroups[i]
+                    val cell = LinearLayout(this)
+                    cell.orientation = LinearLayout.VERTICAL
+                    cell.gravity = Gravity.CENTER_HORIZONTAL
+                    val v = centered(tv(Fmt.f1(g.second) + "°", 18f, tempColor(g.second), true))
+                    cell.addView(v, LinearLayout.LayoutParams(MATCH, WRAP))
+                    cell.addView(centered(tv(g.first, 11f, Theme.sub)), LinearLayout.LayoutParams(MATCH, WRAP))
+                    rowBox?.addView(cell, LinearLayout.LayoutParams(0, WRAP, 1f))
+                }
+            }
+        }
+
+        // 帧率 + 历史
         tvFps.text = if (s.fps < 0) "--" else s.fps.toString()
+        if (s.fps >= 0) {
+            fpsHist.add(s.fps)
+            while (fpsHist.size > 60) fpsHist.removeAt(0)
+            fpsChart.setData(ArrayList(fpsHist))
+            val avg = fpsHist.sum() / fpsHist.size
+            tvFpsStats.text = "平均 " + avg + "  最低 " + fpsHist.min() + "  最高 " + fpsHist.max()
+        }
         tvFpsSub.text = (if (s.fgLabel.isEmpty()) "未识别前台应用" else s.fgLabel) + (if (s.fpsNote.isNotEmpty()) "  ·  " + s.fpsNote else "")
+
+        // 存储
+        if (s.storageTotal > 0) {
+            val used = s.storageTotal - s.storageAvail
+            val pct = (used * 100 / s.storageTotal).toInt()
+            barStorage.value = pct
+            tvStorage.text = "已用 " + Fmt.bytes(used) + " / " + Fmt.bytes(s.storageTotal) + "  (" + pct + "%)"
+            tvStorageSub.text = "可用 " + Fmt.bytes(s.storageAvail)
+        }
+
+        // 网络速率
+        tvNetDown.text = "↓ " + Fmt.rate(s.netRxBps)
+        tvNetUp.text = "↑ " + Fmt.rate(s.netTxBps)
+    }
+
+    private fun tempColor(c: Float): Int = when {
+        c >= 75f -> Theme.bad
+        c >= 55f -> Theme.warn
+        else -> Theme.text
+    }
+
+    /** 全部 thermal_zone 明细（复用 Snapshot 里已缓存的 tempRaw，不新增采样）。 */
+    private fun showAllTemps() {
+        val raw = Monitor.last?.tempRaw.orEmpty()
+        val body = if (raw.isEmpty()) {
+            "暂无数据：需要 Root，且温度每 3 次采样刷新一次，稍等几秒再点。"
+        } else {
+            raw.joinToString("\n") { it.first + "   " + Fmt.f1(it.second) + "°C" }
+        }
+        val t = TextView(this)
+        t.text = body
+        t.textSize = 12f
+        t.typeface = Typeface.MONOSPACE
+        t.setTextIsSelectable(true)
+        t.setPadding(dp(18), dp(10), dp(18), dp(10))
+        val sc = ScrollView(this)
+        sc.addView(t)
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+            .setTitle("全部温区（" + raw.size + " 个）")
+            .setView(sc)
+            .setPositiveButton("关闭", null)
+            .show()
     }
 
     private fun iconFor(p: Proc): Drawable? {
@@ -562,7 +718,7 @@ class MainActivity : Activity(), Monitor.Listener {
     private val statTick = object : Runnable {
         override fun run() {
             if (resumed) {
-                if (page == 2) usagePage.refresh() else if (page == 3) chargePage.refresh()
+                if (page == 2) usagePage.refresh() else if (page == 3) chargePage.refresh() else if (page == 4) refreshDevice()
             }
             ui.postDelayed(this, 5000)
         }
@@ -595,6 +751,29 @@ class MainActivity : Activity(), Monitor.Listener {
         col.addView(tv("后台进程", 24f, Theme.text, true))
         procHint = tv("读取中…", 12f, Theme.sub)
         col.addView(procHint)
+
+        val searchRow = LinearLayout(this)
+        searchRow.orientation = LinearLayout.HORIZONTAL
+        searchRow.gravity = Gravity.CENTER_VERTICAL
+        val search = EditText(this)
+        search.hint = "搜索名称 / 包名"
+        search.textSize = 14f
+        search.setSingleLine(true)
+        search.background = Theme.rounded(Theme.card, dp(12))
+        search.setPadding(dp(14), dp(10), dp(14), dp(10))
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(c: CharSequence?, a: Int, b: Int, n: Int) {}
+            override fun onTextChanged(c: CharSequence?, a: Int, b: Int, n: Int) {
+                procQuery = c?.toString()?.trim()?.lowercase().orEmpty()
+                applySort()
+            }
+            override fun afterTextChanged(e: Editable?) {}
+        })
+        val slp = LinearLayout.LayoutParams(0, WRAP, 1f)
+        slp.rightMargin = dp(6)
+        searchRow.addView(search, slp)
+        searchRow.addView(button("已冻结") { showFrozen() })
+        col.addView(searchRow, lp(8))
 
         val bar = LinearLayout(this)
         bar.orientation = LinearLayout.HORIZONTAL
@@ -639,12 +818,53 @@ class MainActivity : Activity(), Monitor.Listener {
     }
 
     private fun applySort() {
-        val sorted = if (sortMode == 0) procs.sortedByDescending { it.rssKb } else procs.sortedByDescending { it.cpu }
+        val filtered = if (procQuery.isEmpty()) procs else procs.filter {
+            it.label.lowercase().contains(procQuery) || it.name.lowercase().contains(procQuery) ||
+                it.pkg.lowercase().contains(procQuery)
+        }
+        val sorted = if (sortMode == 0) filtered.sortedByDescending { it.rssKb } else filtered.sortedByDescending { it.cpu }
         adapter.data = sorted.take(150)
         adapter.notifyDataSetChanged()
         btnSortMem.alpha = if (sortMode == 0) 1f else 0.55f
         btnSortCpu.alpha = if (sortMode == 1) 1f else 0.55f
-        if (procs.isNotEmpty()) procHint.text = "共 " + procs.size + " 个进程，点击一项可停止 / 查看"
+        if (procs.isNotEmpty()) {
+            procHint.text = if (procQuery.isEmpty()) {
+                "共 " + procs.size + " 个进程，点击一项可停止 / 冻结 / 查看"
+            } else {
+                "匹配 " + filtered.size + " / " + procs.size + " 个进程"
+            }
+        }
+    }
+
+    /** 已冻结（pm disable）应用列表，点击解冻。冻结的应用没有进程，只能从这里找回来。 */
+    @Suppress("DEPRECATION")
+    private fun showFrozen() {
+        toast("读取已冻结应用…")
+        exec.execute {
+            val frozen = try {
+                packageManager.getInstalledApplications(0)
+                    .filter { !it.enabled }
+                    .map { Pair(it.packageName, packageManager.getApplicationLabel(it).toString()) }
+                    .sortedBy { it.second }
+            } catch (_: Exception) {
+                emptyList()
+            }
+            runOnUiThread {
+                if (frozen.isEmpty()) {
+                    toast("没有已冻结的应用")
+                    return@runOnUiThread
+                }
+                val names = frozen.map { it.second + "\n" + it.first }.toTypedArray()
+                AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                    .setTitle("已冻结应用（" + frozen.size + "）点击解冻")
+                    .setItems(names) { _, which ->
+                        val pkg = frozen[which].first
+                        runRoot("已解冻：" + frozen[which].second) { ProcActions.unfreeze(pkg) }
+                    }
+                    .setNegativeButton("关闭", null)
+                    .show()
+            }
+        }
     }
 
     private class Holder(val title: TextView, val sub: TextView, val right: TextView)
@@ -820,7 +1040,30 @@ class MainActivity : Activity(), Monitor.Listener {
                 } catch (_: Exception) { toast("无法打开") }
             }
             box.addView(info)
+
+            val freeze = tv("冻结应用（pm disable）›", 13f, Theme.warn)
+            freeze.setPadding(0, dp(6), 0, dp(10))
+            freeze.setOnClickListener { freezeProc(p) }
+            box.addView(freeze)
         }
+    }
+
+    /** 冻结：应用从桌面消失且不能自启；解冻在进程页「已冻结」里。系统关键进程禁止冻结。 */
+    private fun freezeProc(p: Proc) {
+        if (p.pkg.isEmpty()) { toast("非应用进程不能冻结"); return }
+        val lvl = Guard.level(p, Monitor.last?.fgPkg.orEmpty())
+        if (lvl == 2) { toast("系统关键进程不能冻结"); return }
+        val msg = "冻结「" + p.label + "」后：图标从桌面消失、不能自启、收不到它的通知。\n" +
+            "解冻：进程页右上角「已冻结」里点它。" +
+            if (lvl == 1) "\n\n这是系统应用或当前前台应用，冻结后相关功能会消失，请确认。" else ""
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+            .setTitle("确认冻结")
+            .setMessage(msg)
+            .setPositiveButton("冻结") { _, _ ->
+                runRoot("已冻结：" + p.label) { ProcActions.freeze(p.pkg) }
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     /** onlyKill=false：应用 → force-stop 整个应用；非应用进程 → kill -9。onlyKill=true：仅 kill -9 当前 PID。 */
@@ -874,6 +1117,157 @@ class MainActivity : Activity(), Monitor.Listener {
             }
             .setNegativeButton("取消", null)
             .show()
+    }
+
+
+    // ================= 设备页 =================
+
+    private fun infoRow(parent: LinearLayout, label: String, key: String) {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.setPadding(0, dp(5), 0, dp(5))
+        row.addView(tv(label, 13f, Theme.sub), LinearLayout.LayoutParams(dp(96), WRAP))
+        val v = tv("—", 13f, Theme.text, false, true)
+        v.setTextIsSelectable(true)
+        row.addView(v, LinearLayout.LayoutParams(0, WRAP, 1f))
+        parent.addView(row)
+        deviceVals[key] = v
+    }
+
+    private fun buildDevice(): View {
+        val sv = ScrollView(this)
+        sv.isVerticalScrollBarEnabled = false
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(16), dp(12), dp(16), dp(20))
+        sv.addView(col, FrameLayout.LayoutParams(MATCH, WRAP))
+        col.addView(tv("设备", 24f, Theme.text, true))
+
+        val c1 = card("机型")
+        infoRow(c1, "型号", "model")
+        infoRow(c1, "厂商 / 品牌", "brand")
+        infoRow(c1, "代号", "device")
+        infoRow(c1, "SoC", "soc")
+        infoRow(c1, "CPU 核心", "cores")
+        col.addView(c1, lp(12))
+
+        val c2 = card("系统")
+        infoRow(c2, "Android", "android")
+        infoRow(c2, "安全补丁", "patch")
+        infoRow(c2, "内核", "kernel")
+        infoRow(c2, "构建版本", "build")
+        infoRow(c2, "已开机", "uptime")
+        infoRow(c2, "Root", "root")
+        infoRow(c2, "常驻监控", "service")
+        col.addView(c2, lp(12))
+
+        val c3 = card("屏幕")
+        infoRow(c3, "分辨率", "res")
+        infoRow(c3, "刷新率", "refresh")
+        infoRow(c3, "密度", "density")
+        col.addView(c3, lp(12))
+
+        val c4 = card("内存 / 存储")
+        infoRow(c4, "RAM 总量", "ramTotal")
+        infoRow(c4, "RAM 可用", "ramAvail")
+        infoRow(c4, "存储总量", "stTotal")
+        infoRow(c4, "存储可用", "stAvail")
+        col.addView(c4, lp(12))
+
+        val c5 = card("电池")
+        infoRow(c5, "电量", "battPct")
+        infoRow(c5, "状态", "battState")
+        infoRow(c5, "健康", "battHealth")
+        infoRow(c5, "温度 / 电压", "battTempV")
+        infoRow(c5, "功耗", "battPower")
+        infoRow(c5, "容量估算", "battCap")
+        infoRow(c5, "循环次数", "battCycle")
+        infoRow(c5, "电池类型", "battTech")
+        col.addView(c5, lp(12))
+
+        col.addView(tv("拿不到的项目显示「—」。容量为电池计数器估算，循环次数部分机型需常驻监控运行一段时间后才有。", 11f, Theme.sub), lp(12))
+        return sv
+    }
+
+    @Suppress("DEPRECATION")
+    private fun refreshDevice() {
+        fun set(key: String, v: String) { deviceVals[key]?.text = if (v.isEmpty()) "—" else v }
+        set("model", Build.MANUFACTURER + " " + Build.MODEL)
+        set("brand", Build.MANUFACTURER + " / " + Build.BRAND)
+        set("device", Build.DEVICE + " (" + Build.BOARD + ")")
+        set(
+            "soc",
+            if (Build.VERSION.SDK_INT >= 31) Build.SOC_MANUFACTURER + " " + Build.SOC_MODEL
+            else Build.HARDWARE
+        )
+        val snap = Monitor.last
+        val lay = if (snap != null) socLayout(snap.cores) else ""
+        set("cores", Runtime.getRuntime().availableProcessors().toString() + " 核" + if (lay.isNotEmpty()) " (" + lay + ")" else "")
+        set("android", Build.VERSION.RELEASE + "  (API " + Build.VERSION.SDK_INT + ")")
+        set("patch", Build.VERSION.SECURITY_PATCH ?: "")
+        set("kernel", System.getProperty("os.version") ?: "")
+        set("build", Build.DISPLAY ?: "")
+        val up = SystemClock.elapsedRealtime() / 1000
+        set("uptime", String.format(java.util.Locale.US, "%d天 %02d:%02d:%02d", up / 86400, (up % 86400) / 3600, (up % 3600) / 60, up % 60))
+        set("root", when (RootShell.ok) { true -> "已授权"; false -> "未授权 / 不可用"; null -> "尚未检测" })
+        set("service", if (MonitorService.running) "运行中" else "未启动")
+
+        val dm = resources.displayMetrics
+        set("res", dm.widthPixels.toString() + " × " + dm.heightPixels)
+        var curHz = 0f
+        var maxHz = 0f
+        try {
+            val disp = if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay
+            if (disp != null) {
+                curHz = disp.refreshRate
+                for (m in disp.supportedModes) if (m.refreshRate > maxHz) maxHz = m.refreshRate
+            }
+        } catch (_: Exception) {
+        }
+        set(
+            "refresh",
+            if (curHz > 0f) Fmt.f1(curHz) + "Hz" + if (maxHz > curHz + 0.5f) "（最高 " + Fmt.f1(maxHz) + "Hz）" else ""
+            else ""
+        )
+        set("density", dm.densityDpi.toString() + " dpi")
+
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val mi = android.app.ActivityManager.MemoryInfo()
+        am.getMemoryInfo(mi)
+        set("ramTotal", Fmt.bytes(mi.totalMem))
+        set("ramAvail", Fmt.bytes(mi.availMem))
+        try {
+            val sf = StatFs(Environment.getDataDirectory().path)
+            set("stTotal", Fmt.bytes(sf.totalBytes))
+            set("stAvail", Fmt.bytes(sf.availableBytes))
+        } catch (_: Exception) {
+            set("stTotal", "")
+            set("stAvail", "")
+        }
+
+        val b = BatteryReader.read(this)
+        set("battPct", b.level.toString() + "%")
+        set("battState", if (b.charging) "充电中" else "未充电")
+        val bi = registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val health = bi?.getIntExtra(BatteryManager.EXTRA_HEALTH, 0) ?: 0
+        set(
+            "battHealth", when (health) {
+                BatteryManager.BATTERY_HEALTH_GOOD -> "良好"
+                BatteryManager.BATTERY_HEALTH_OVERHEAT -> "过热"
+                BatteryManager.BATTERY_HEALTH_DEAD -> "损坏"
+                BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "过压"
+                BatteryManager.BATTERY_HEALTH_COLD -> "过冷"
+                BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE -> "异常"
+                else -> ""
+            }
+        )
+        set("battTempV", Fmt.f1(b.tempC) + "°C / " + Fmt.f2(b.mv / 1000f) + "V")
+        set("battPower", Fmt.watts(b.charging, b.powerW) + "  (" + kotlin.math.abs(b.ma) + "mA)")
+        val cap = if (BatteryLog.capMah > 0) BatteryLog.capMah else b.capMah
+        set("battCap", if (cap > 0) cap.toString() + "mAh" else "")
+        val cyc = if (BatteryLog.cycle >= 0) BatteryLog.cycle else b.cycle
+        set("battCycle", if (cyc >= 0) cyc.toString() + " 次" else "")
+        set("battTech", bi?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY) ?: "")
     }
 
     // ================= 设置页 =================
@@ -930,12 +1324,69 @@ class MainActivity : Activity(), Monitor.Listener {
         boot.addView(sw, lp(8))
         col.addView(boot, lp(12))
 
+        val hud = card("悬浮窗")
+        hud.addView(tv("可同时开多个，可拖动。帧率 / 功耗小窗长按关闭，其余点 ✕ 关闭。常驻监控没启动时，这里改的是下次启动时恢复的开关。", 12f, Theme.sub), lp(6))
+        hudSwitches.clear()
+        for (i in OverlayManager.TITLES.indices) {
+            val hsw = Switch(this)
+            hsw.text = OverlayManager.TITLES[i]
+            hsw.setTextColor(Theme.text)
+            hsw.isChecked = Prefs.hud(this, i)
+            hsw.setOnCheckedChangeListener { _, _ ->
+                if (!syncingSwitches) {
+                    if (!MonitorService.toggleHud(i)) {
+                        Prefs.setHud(this, i, !Prefs.hud(this, i))
+                        toast("常驻监控启动后生效")
+                    }
+                    ui.postDelayed({ refreshStatus() }, 300)
+                }
+            }
+            hud.addView(hsw, lp(8))
+            hudSwitches.add(hsw)
+        }
+        col.addView(hud, lp(12))
+
+        val interval = card("采样间隔")
+        interval.addView(tv("概览页 / 悬浮窗可见时的刷新间隔。间隔越大越省电；只有常驻通知时至少 2 秒。", 12f, Theme.sub), lp(6))
+        val iRow = LinearLayout(this)
+        iRow.orientation = LinearLayout.HORIZONTAL
+        intervalBtns.clear()
+        for (sec in intArrayOf(1, 2, 3)) {
+            val b = button(sec.toString() + " 秒") {
+                Prefs.setSampleInterval(this, sec)
+                refreshStatus()
+            }
+            val blp = LinearLayout.LayoutParams(0, WRAP, 1f)
+            if (sec < 3) blp.rightMargin = dp(6)
+            iRow.addView(b, blp)
+            intervalBtns.add(b)
+        }
+        interval.addView(iRow, lp(10))
+        col.addView(interval, lp(12))
+
         val diag = card("诊断")
         diag.addView(tv("在你的 K80 Pro 上读取各节点、前台应用和帧率图层的实际情况，用来排查某项显示为「—」的原因。", 12f, Theme.sub), lp(6))
         diag.addView(button("运行诊断并显示") { runDiag() }, lp(10))
         col.addView(diag, lp(12))
 
+        val about = card("关于")
+        about.addView(tv("Scene Lite v" + appVersion(), 15f, Theme.text, true), lp(8))
+        about.addView(
+            tv("Scene 风格的性能监控工具：只看数据，不做 CPU/GPU 调度、调频和充电控制。Kotlin 原生，零第三方依赖，不联网。", 12f, Theme.sub),
+            lp(6)
+        )
+        col.addView(about, lp(12))
+
         return sv
+    }
+
+    @Suppress("DEPRECATION")
+    private fun appVersion(): String = try {
+        val pi = packageManager.getPackageInfo(packageName, 0)
+        val code = if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else pi.versionCode.toLong()
+        (pi.versionName ?: "?") + " (" + code + ")"
+    } catch (_: Exception) {
+        "0.5.0"
     }
 
     private fun runDiag() {
@@ -966,6 +1417,11 @@ class MainActivity : Activity(), Monitor.Listener {
     }
 
     private fun refreshStatus() {
+        syncingSwitches = true
+        for (i in hudSwitches.indices) hudSwitches[i].isChecked = Prefs.hud(this, i)
+        syncingSwitches = false
+        val cur = Prefs.sampleInterval(this)
+        for (i in intervalBtns.indices) intervalBtns[i].alpha = if (i + 1 == cur) 1f else 0.55f
         btnService.text = if (MonitorService.running) "停止常驻监控" else "启动常驻监控"
         ivPower.setColorFilter(if (MonitorService.running) Theme.accent else Theme.sub)
         val canOverlay = Settings.canDrawOverlays(this)
@@ -987,19 +1443,22 @@ class MainActivity : Activity(), Monitor.Listener {
         bar.orientation = LinearLayout.HORIZONTAL
         bar.gravity = Gravity.CENTER_VERTICAL
         bar.setPadding(dp(8), dp(6), dp(8), dp(4))
-        val res = intArrayOf(R.drawable.ic_nav_home, R.drawable.ic_nav_list, R.drawable.ic_nav_battery, R.drawable.ic_nav_bolt)
-        val names = listOf("概览", "进程", "耗电", "充电")
+        val res = intArrayOf(
+            R.drawable.ic_nav_home, R.drawable.ic_nav_list, R.drawable.ic_nav_battery,
+            R.drawable.ic_nav_bolt, R.drawable.ic_nav_device
+        )
+        val names = listOf("概览", "进程", "耗电", "充电", "设备")
         val ivs = ArrayList<ImageView>()
         val tvs = ArrayList<TextView>()
-        for (i in 0..3) {
+        for (i in names.indices) {
             val cell = LinearLayout(this)
             cell.orientation = LinearLayout.VERTICAL
             cell.gravity = Gravity.CENTER_HORIZONTAL
             cell.setPadding(0, dp(4), 0, dp(2))
             val iv = ImageView(this)
             iv.setImageResource(res[i])
-            cell.addView(iv, LinearLayout.LayoutParams(dp(30), dp(30)))
-            val t = centered(tv(names[i], 12f, Theme.sub, true))
+            cell.addView(iv, LinearLayout.LayoutParams(dp(26), dp(26)))
+            val t = centered(tv(names[i], 11f, Theme.sub, true))
             cell.addView(t, LinearLayout.LayoutParams(MATCH, WRAP))
             cell.setOnClickListener { selectPage(i) }
             bar.addView(cell, LinearLayout.LayoutParams(0, WRAP, 1f))
@@ -1010,29 +1469,30 @@ class MainActivity : Activity(), Monitor.Listener {
         navLabels = tvs
         ivPower = ImageView(this)
         ivPower.setImageResource(R.drawable.ic_nav_power)
-        ivPower.setPadding(dp(10), dp(10), dp(10), dp(10))
+        ivPower.setPadding(dp(8), dp(8), dp(8), dp(8))
         ivPower.setOnClickListener { toggleService() }
-        bar.addView(ivPower, LinearLayout.LayoutParams(dp(46), dp(46)))
+        bar.addView(ivPower, LinearLayout.LayoutParams(dp(40), dp(40)))
         ivGear = ImageView(this)
         ivGear.setImageResource(R.drawable.ic_nav_tune)
-        ivGear.setPadding(dp(10), dp(10), dp(10), dp(10))
-        ivGear.setOnClickListener { selectPage(4) }
-        bar.addView(ivGear, LinearLayout.LayoutParams(dp(46), dp(46)))
+        ivGear.setPadding(dp(8), dp(8), dp(8), dp(8))
+        ivGear.setOnClickListener { selectPage(5) }
+        bar.addView(ivGear, LinearLayout.LayoutParams(dp(40), dp(40)))
         return bar
     }
 
     private fun selectPage(i: Int) {
         page = i
         for (k in pages.indices) pages[k].visibility = if (k == i) View.VISIBLE else View.GONE
-        for (k in 0..3) {
-            navIcons[k].setColorFilter(if (k == i) Theme.accent else 0xFFB4C6EE.toInt())
+        for (k in navIcons.indices) {
+            navIcons[k].setColorFilter(if (k == i) Theme.accent else Theme.navOff)
             navLabels[k].setTextColor(if (k == i) Theme.text else Theme.sub)
         }
-        ivGear.setColorFilter(if (i == 4) Theme.accent else Theme.sub)
+        ivGear.setColorFilter(if (i == 5) Theme.accent else Theme.sub)
         syncMonitorDemand()
         if (i == 0 || i == 1) refreshProcs()
         if (i == 2) usagePage.refresh()
         if (i == 3) chargePage.refresh()
-        if (i == 4) refreshStatus()
+        if (i == 4) refreshDevice()
+        if (i == 5) refreshStatus()
     }
 }

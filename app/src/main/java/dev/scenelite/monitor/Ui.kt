@@ -3,6 +3,7 @@ package dev.scenelite.monitor
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.drawable.GradientDrawable
 import android.view.View
 import java.util.Locale
@@ -14,7 +15,9 @@ object Theme {
     val accent = 0xFF3574DB.toInt()
     val accentSoft = 0xFF8FB0E8.toInt()
     val text = 0xFF1C1C1E.toInt()
-    val sub = 0xFF7A7F8A.toInt()
+    val sub = 0xFF8A8F98.toInt()
+    val navOff = 0xFFB4C6EE.toInt()
+    val good = 0xFF2FA84F.toInt()
     val warn = 0xFFE08A1E.toInt()
     val bad = 0xFFE5484D.toInt()
     val track = 0xFFE4E8EF.toInt()
@@ -42,10 +45,23 @@ object Fmt {
     /** 充电显示 +，放电显示 -。 */
     fun watts(charging: Boolean, w: Float): String =
         if (w < 0.005f) "0.00W" else (if (charging) "+" else "-") + f2(w) + "W"
+
+    /** 字节数 → 人类可读（存储用 GB，网络速率用 KB/s、MB/s）。 */
+    fun bytes(b: Long): String = when {
+        b < 0 -> "—"
+        b < 1024L -> b.toString() + "B"
+        b < 1024L * 1024 -> f1(b / 1024f) + "KB"
+        b < 1024L * 1024 * 1024 -> f1(b / 1048576f) + "MB"
+        else -> f2(b / 1073741824f) + "GB"
+    }
+
+    fun rate(bps: Long): String = if (bps < 0) "—" else bytes(bps) + "/s"
 }
 
 /** 圆角进度条，颜色随负载变化。 */
 class BarView(ctx: Context) : View(ctx) {
+    /** 非 0 时固定颜色（存储条用 Scene 蓝，不随占用变色）。 */
+    var fixedColor: Int = 0
     var value: Int = 0
         set(v) {
             field = v.coerceIn(0, 100)
@@ -59,6 +75,7 @@ class BarView(ctx: Context) : View(ctx) {
         canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), r, r, track)
         if (value > 0) {
             fill.color = when {
+                fixedColor != 0 -> fixedColor
                 value < 60 -> Theme.accent
                 value < 85 -> Theme.warn
                 else -> Theme.bad
@@ -92,5 +109,65 @@ class SparkView(ctx: Context, private val n: Int = 6) : View(ctx) {
             p.color = if (i == n - 1) Theme.accent else Theme.accentSoft
             canvas.drawRoundRect(left, h - bh, left + bw, h, bw / 2f, bw / 2f, p)
         }
+    }
+}
+
+/** 帧率历史曲线（最近 60 次有效采样），带 30/60 参考线。 */
+class FpsChartView(ctx: Context) : View(ctx) {
+    private var data: List<Int> = emptyList()
+    private val d = ctx.resources.displayMetrics.density
+    private val grid = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Theme.track
+        strokeWidth = 1f
+        style = Paint.Style.STROKE
+    }
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Theme.sub
+        textSize = 9f * d
+    }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Theme.accent
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * d
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x223574DB
+        style = Paint.Style.FILL
+    }
+    private val path = Path()
+
+    fun setData(v: List<Int>) {
+        data = v
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val l = 26f * d
+        val r = width - 4f * d
+        val t = 4f * d
+        val b = height - 4f * d
+        if (r <= l || b <= t) return
+        var top = 60
+        for (v in data) if (v > top) top = v
+        top = ((top + 29) / 30) * 30
+        for (g in intArrayOf(30, 60, 90, 120)) {
+            if (g > top) continue
+            val y = b - (b - t) * g / top
+            canvas.drawLine(l, y, r, y, grid)
+            canvas.drawText(g.toString(), 2f * d, y + 3f * d, label)
+        }
+        if (data.size < 2) return
+        path.reset()
+        for (i in data.indices) {
+            val x = l + (r - l) * i / 59f
+            val y = b - (b - t) * data[i].coerceIn(0, top) / top
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        canvas.drawPath(path, line)
+        path.lineTo(l + (r - l) * (data.size - 1) / 59f, b)
+        path.lineTo(l, b)
+        path.close()
+        canvas.drawPath(path, fill)
     }
 }

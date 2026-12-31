@@ -77,6 +77,19 @@ object ProcActions {
     }
 
     fun kill(pid: Int): Boolean = RootShell.run("kill -9 $pid 2>&1") != null
+
+    /** 冻结应用（pm disable）：应用从桌面消失、不能自启，可在进程页「已冻结」里解冻。 */
+    fun freeze(pkg: String): Boolean {
+        if (!pkgRe.matches(pkg)) return false
+        val r = RootShell.run("pm disable $pkg 2>&1") ?: return false
+        return r.contains("disabled", ignoreCase = true) || r.contains("new state", ignoreCase = true)
+    }
+
+    fun unfreeze(pkg: String): Boolean {
+        if (!pkgRe.matches(pkg)) return false
+        val r = RootShell.run("pm enable $pkg 2>&1") ?: return false
+        return r.contains("enabled", ignoreCase = true) || r.contains("new state", ignoreCase = true)
+    }
 }
 
 class ProcSampler(private val ctx: Context) {

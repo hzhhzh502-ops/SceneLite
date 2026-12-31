@@ -16,7 +16,7 @@ import kotlin.math.abs
 /**
  * 常驻前台服务：
  *  - 通知实时显示「当前应用 · 功耗」；
- *  - 点击通知 → 弹出悬浮菜单（1.芯片/温度 2.帧率 3.CPU/GPU）。
+ *  - 点击通知 → 弹出悬浮菜单（芯片/温度、帧率、CPU/GPU、综合、功耗）。
  */
 class MonitorService : Service(), Monitor.Listener {
     companion object {
@@ -37,6 +37,15 @@ class MonitorService : Service(), Monitor.Listener {
         fun stop(ctx: Context) {
             ctx.stopService(Intent(ctx, MonitorService::class.java))
         }
+
+        @Volatile private var instance: MonitorService? = null
+
+        /** 设置页开关悬浮窗时调用；服务没运行时返回 false，由调用方只改偏好。 */
+        fun toggleHud(id: Int): Boolean {
+            val i = instance ?: return false
+            i.overlay.toggle(id)
+            return true
+        }
     }
 
     private lateinit var nm: NotificationManager
@@ -56,6 +65,7 @@ class MonitorService : Service(), Monitor.Listener {
     override fun onCreate() {
         super.onCreate()
         running = true
+        instance = this
         nm = getSystemService(NotificationManager::class.java)
         val ch = NotificationChannel(CH, "性能监控", NotificationManager.IMPORTANCE_LOW)
         ch.setShowBadge(false)
@@ -92,6 +102,7 @@ class MonitorService : Service(), Monitor.Listener {
 
     override fun onDestroy() {
         running = false
+        if (instance === this) instance = null
         Monitor.removeListener(this)
         Monitor.setFpsWanted("hud", false)
         Monitor.setFastWanted("hud", false)

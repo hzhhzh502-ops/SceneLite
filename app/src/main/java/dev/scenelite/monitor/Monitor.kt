@@ -6,6 +6,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.PowerManager
+import android.net.TrafficStats
+import android.os.Environment
+import android.os.StatFs
 import android.os.SystemClock
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -45,7 +48,12 @@ data class Snapshot(
     val memTotalMb: Int,
     val mem: Mem,
     val gpuInfo: String,
-    val fpsNote: String
+    val fpsNote: String,
+    val netRxBps: Long = -1,                 // 全局下行速率，-1 = 未知
+    val netTxBps: Long = -1,                 // 全局上行速率，-1 = 未知
+    val storageTotal: Long = 0,              // 内部存储总字节，0 = 未知
+    val storageAvail: Long = 0,
+    val loadAvg: Float = -1f                 // 1 分钟负载，-1 = 未知
 )
 
 /** 全局采样器：有监听者时每秒采样一次，没有则停止。 */
@@ -104,7 +112,9 @@ object Monitor {
                     }
                 } catch (_: Exception) {
                 }
-                val interval = if (fastWanted.isEmpty()) 2000L else 1000L
+                // 用户可在设置里选 1/2/3 秒；只有常驻通知时至少 2 秒，保留自适应省电下限
+                val base = Prefs.sampleInterval(app) * 1000L
+                val interval = if (fastWanted.isEmpty()) maxOf(2000L, base) else base
                 val wait = interval - (SystemClock.elapsedRealtime() - t0)
                 if (wait > 0) {
                     try { Thread.sleep(wait) } catch (_: InterruptedException) {}
@@ -147,6 +157,11 @@ class Collector(private val ctx: Context) {
     private var gpuInfoTried = false
     private var tempGroupsCache: List<Pair<String, Float>> = emptyList()
     private var tempRawCache: List<Pair<String, Float>> = emptyList()
+    private var prevRx = -1L
+    private var prevTx = -1L
+    private var prevNetAt = 0L
+    private var storageTotal = 0L
+    private var storageAvail = 0L
     private val bm by lazy { ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager }
     private val am by lazy { ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager }
 
@@ -301,10 +316,41 @@ class Collector(private val ctx: Context) {
         val totalMb = (mi.totalMem / 1048576L).toInt()
         val usedMb = ((mi.totalMem - mi.availMem) / 1048576L).toInt()
 
+        // ---- 网络速率（TrafficStats 全局计数差分，无需 root，不跑 shell）----
+        var rxBps = -1L
+        var txBps = -1L
+        val rx = TrafficStats.getTotalRxBytes()
+        val tx = TrafficStats.getTotalTxBytes()
+        val nowMs = SystemClock.elapsedRealtime()
+        if (rx >= 0 && tx >= 0 && prevRx >= 0 && nowMs > prevNetAt) {
+            val dt = (nowMs - prevNetAt) / 1000f
+            if (rx >= prevRx) rxBps = ((rx - prevRx) / dt).toLong()
+            if (tx >= prevTx) txBps = ((tx - prevTx) / dt).toLong()
+        }
+        if (rx >= 0 && tx >= 0) { prevRx = rx; prevTx = tx; prevNetAt = nowMs }
+
+        // ---- 存储（变化慢，每 10 次采样读一次 StatFs 并缓存）----
+        if (storageTotal == 0L || tick % 10 == 0) {
+            try {
+                val sf = StatFs(Environment.getDataDirectory().path)
+                storageTotal = sf.totalBytes
+                storageAvail = sf.availableBytes
+            } catch (_: Exception) {
+            }
+        }
+
+        // ---- 系统负载（/proc/loadavg 直接读文件，无需 root）----
+        var load = -1f
+        try {
+            load = File("/proc/loadavg").readText().trim().split(reWs).firstOrNull()?.toFloatOrNull() ?: -1f
+        } catch (_: Exception) {
+        }
+
         return Snapshot(
             rootOk, cpuTotal, cores, gpuUsage, gpuFreq, groups, raw,
             battTemp, if (scale > 0) level * 100 / scale else level, plugged != 0, curMa, voltMv, powerW,
-            fgPkg, fgLabel, fps, usedMb, totalMb, readMem(), gpuInfo, fpsNote
+            fgPkg, fgLabel, fps, usedMb, totalMb, readMem(), gpuInfo, fpsNote,
+            rxBps, txBps, storageTotal, storageAvail, load
         )
     }
 

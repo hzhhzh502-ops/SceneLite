@@ -260,7 +260,7 @@ class UsagePage(private val a: MainActivity) {
 
         val c2 = LinearLayout(a)
         c2.orientation = LinearLayout.HORIZONTAL
-        c2.background = Theme.rounded(Theme.card, a.dp(16))
+        c2.background = Theme.rounded(Theme.card, a.dp(18))
         c2.setPadding(a.dp(8), a.dp(14), a.dp(8), a.dp(14))
         tvAvg = a.tv("—", 20f, Theme.accent, true, true)
         tvUsed = a.tv("—", 20f, Theme.accent, true, true)
@@ -451,7 +451,7 @@ class ChargePage(private val a: MainActivity) {
         val top = LinearLayout(a)
         top.orientation = LinearLayout.HORIZONTAL
         top.gravity = Gravity.CENTER_VERTICAL
-        top.background = Theme.rounded(Theme.card, a.dp(16))
+        top.background = Theme.rounded(Theme.card, a.dp(18))
         top.setPadding(a.dp(16), a.dp(16), a.dp(16), a.dp(16))
         top.addView(ring, LinearLayout.LayoutParams(a.dp(110), a.dp(110)))
         val right = LinearLayout(a)

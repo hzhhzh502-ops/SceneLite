@@ -16,12 +16,12 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * 悬浮窗管理：点击通知弹出选项菜单 → 选择 1.芯片/温度 2.帧率 3.CPU/GPU 后出现可拖动的监控小窗。
+ * 悬浮窗管理：点击通知弹出选项菜单 → 芯片/温度、帧率、CPU/GPU、综合、功耗 五种可拖动小窗，可同时开多个。
  * 所有方法都在主线程执行（对外入口会自行 post）。
  */
 class OverlayManager(private val ctx: Context) {
     companion object {
-        val TITLES = arrayOf("芯片 / 温度", "帧率", "CPU / GPU 占用")
+        val TITLES = arrayOf("芯片 / 温度", "帧率", "CPU / GPU 占用", "综合监控", "功耗")
     }
 
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -51,20 +51,20 @@ class OverlayManager(private val ctx: Context) {
             y = dp(40 + hid * 70)
         }
         val body = TextView(ctx).apply {
-            textSize = if (hid == 1) 16f else 10f
+            textSize = if (hid == 1 || hid == 4) 16f else 10f
             setTextColor(Theme.hudText)
-            setTypeface(Typeface.MONOSPACE, if (hid == 1) Typeface.BOLD else Typeface.NORMAL)
+            setTypeface(Typeface.MONOSPACE, if (hid == 1 || hid == 4) Typeface.BOLD else Typeface.NORMAL)
             setLineSpacing(0f, 0.95f)
         }
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            background = Theme.rounded(0xCC121826.toInt(), dp(8))
-            if (hid == 1) setPadding(dp(8), dp(3), dp(8), dp(3)) else setPadding(dp(7), dp(4), dp(7), dp(5))
+            background = Theme.rounded(0xB3121826.toInt(), dp(10))
+            if (hid == 1 || hid == 4) setPadding(dp(9), dp(3), dp(9), dp(3)) else setPadding(dp(8), dp(5), dp(8), dp(6))
         }
 
         init {
-            // 帧率小窗只有一个数字，没有标题栏；长按关闭。其余小窗带小标题和 ✕
-            if (hid != 1) {
+            // 帧率/功耗小窗只有一个大数字，没有标题栏；长按关闭。其余小窗带小标题和 ✕
+            if (hid != 1 && hid != 4) {
                 val head = LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -109,7 +109,7 @@ class OverlayManager(private val ctx: Context) {
                         try { wm.updateViewLayout(root, params) } catch (_: Exception) {}
                     }
                     MotionEvent.ACTION_UP -> {
-                        if (hid == 1 && !moved && System.currentTimeMillis() - downAt > 700L) hide(hid, true)
+                        if ((hid == 1 || hid == 4) && !moved && System.currentTimeMillis() - downAt > 700L) hide(hid, true)
                     }
                 }
                 true
@@ -120,7 +120,7 @@ class OverlayManager(private val ctx: Context) {
     fun restore() {
         main.post {
             if (!Settings.canDrawOverlays(ctx)) return@post
-            for (i in 0..2) if (Prefs.hud(ctx, i)) show(i)
+            for (i in TITLES.indices) if (Prefs.hud(ctx, i)) show(i)
         }
     }
 
@@ -151,7 +151,7 @@ class OverlayManager(private val ctx: Context) {
     }
 
     private fun syncFps() {
-        Monitor.setFpsWanted("hud", huds.containsKey(1))
+        Monitor.setFpsWanted("hud", huds.containsKey(1) || huds.containsKey(3))
         Monitor.setFastWanted("hud", huds.isNotEmpty())
     }
 
@@ -198,6 +198,28 @@ class OverlayManager(private val ctx: Context) {
             1 -> {
                 return if (!s.rootOk || s.fps < 0) "--" else s.fps.toString()
             }
+            3 -> {
+                // 综合：CPU/GPU/温度/功耗/帧率/网络，一屏看全（数据都来自现有 Snapshot，不新增采样）
+                val sb = StringBuilder()
+                sb.append(Fmt.watts(s.charging, s.powerW))
+                sb.append("  ").append(if (s.fps < 0) "--" else s.fps.toString()).append(" FPS")
+                if (!s.rootOk) return sb.append("\n需要 Root").toString()
+                sb.append("\nCPU ").append(Fmt.pct(s.cpuTotal))
+                val cpuT = s.tempGroups.firstOrNull { it.first == "CPU" }
+                if (cpuT != null) sb.append(' ').append(Fmt.f1(cpuT.second)).append('°')
+                sb.append("\nGPU ").append(Fmt.pct(s.gpuUsage))
+                if (s.gpuFreqMhz > 0) sb.append(' ').append(s.gpuFreqMhz).append("MHz")
+                val gpuT = s.tempGroups.firstOrNull { it.first == "GPU" }
+                if (gpuT != null) sb.append(' ').append(Fmt.f1(gpuT.second)).append('°')
+                sb.append("\n电池 ").append(Fmt.f1(s.battTemp)).append("°  ").append(s.battPct).append('%')
+                if (s.netRxBps >= 0 || s.netTxBps >= 0) {
+                    sb.append("\n↓").append(Fmt.rate(s.netRxBps)).append(" ↑").append(Fmt.rate(s.netTxBps))
+                }
+                return sb.toString()
+            }
+            4 -> {
+                return Fmt.watts(s.charging, s.powerW)
+            }
             else -> {
                 if (!s.rootOk) return "需要 Root"
                 val sb = StringBuilder()
@@ -234,7 +256,7 @@ class OverlayManager(private val ctx: Context) {
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, 0, 0, dp(6))
             })
-            for (i in 0..2) {
+            for (i in TITLES.indices) {
                 val on = huds.containsKey(i)
                 card.addView(menuRow((i + 1).toString(), TITLES[i] + (if (on) "   · 已开启，点击关闭" else "")) {
                     toggle(i)
