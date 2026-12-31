@@ -12,11 +12,11 @@ object Theme {
     val bg = 0xFFEBEBEB.toInt()
     val card = 0xFFFFFFFF.toInt()
     val card2 = 0xFFEEF2F9.toInt()
-    val accent = 0xFF3574DB.toInt()
-    val accentSoft = 0xFF8FB0E8.toInt()
+    val accent = 0xFF2F6FDE.toInt()
+    val accentSoft = 0xFF7FA6E4.toInt()
     val text = 0xFF1C1C1E.toInt()
     val sub = 0xFF8A8F98.toInt()
-    val navOff = 0xFFB4C6EE.toInt()
+    val navOff = 0xFFA9BEE8.toInt()
     val good = 0xFF2FA84F.toInt()
     val warn = 0xFFE08A1E.toInt()
     val bad = 0xFFE5484D.toInt()
@@ -41,6 +41,9 @@ object Fmt {
     fun f1(x: Float): String = String.format(Locale.US, "%.1f", x)
     fun f2(x: Float): String = String.format(Locale.US, "%.2f", x)
     fun pct(v: Int): String = if (v < 0) "—" else "$v%"
+
+    /** 频率短格式：2400MHz -> 2.40GHz，格子窄不换行。 */
+    fun ghz(mhz: Int): String = if (mhz <= 0) "—" else f2(mhz / 1000f) + "GHz"
 
     /** 充电显示 +，放电显示 -。 */
     fun watts(charging: Boolean, w: Float): String =
@@ -102,9 +105,9 @@ class SparkView(ctx: Context, private val n: Int = 6) : View(ctx) {
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         val slot = w / n
-        val bw = slot * 0.72f
+        val bw = slot * 0.8f
         for (i in 0 until n) {
-            val bh = maxOf(h * 0.2f, h * vals[i] / 100f)
+            val bh = maxOf(h * 0.3f, h * vals[i] / 100f)
             val left = i * slot + (slot - bw) / 2f
             p.color = if (i == n - 1) Theme.accent else Theme.accentSoft
             canvas.drawRoundRect(left, h - bh, left + bw, h, bw / 2f, bw / 2f, p)
@@ -128,11 +131,11 @@ class FpsChartView(ctx: Context) : View(ctx) {
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Theme.accent
         style = Paint.Style.STROKE
-        strokeWidth = 2f * d
+        strokeWidth = 1.8f * d
         strokeJoin = Paint.Join.ROUND
     }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x223574DB
+        color = 0x1F2F6FDE
         style = Paint.Style.FILL
     }
     private val path = Path()

@@ -89,7 +89,7 @@ class RingView(ctx: Context) : View(ctx) {
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        val sw = w * 0.11f
+        val sw = w * 0.085f
         track.strokeWidth = sw
         arc.strokeWidth = sw
         arc.color = ringColor
@@ -99,7 +99,7 @@ class RingView(ctx: Context) : View(ctx) {
         val ct = centerText
         if (ct != null) {
             txt.color = Theme.sub
-            txt.textSize = w * 0.17f
+            txt.textSize = w * 0.15f
             canvas.drawText(ct, w / 2, h / 2 + txt.textSize * 0.35f, txt)
         } else {
             txt.color = Theme.text
@@ -224,14 +224,14 @@ class UsagePage(private val a: MainActivity) {
         sv.isVerticalScrollBarEnabled = false
         val col = LinearLayout(a)
         col.orientation = LinearLayout.VERTICAL
-        col.setPadding(a.dp(16), a.dp(12), a.dp(16), a.dp(20))
+        col.setPadding(a.dp(12), a.dp(8), a.dp(12), a.dp(16))
         sv.addView(col, android.widget.FrameLayout.LayoutParams(a.MATCH, a.WRAP))
 
         val head = LinearLayout(a)
         head.orientation = LinearLayout.HORIZONTAL
         head.gravity = Gravity.CENTER_VERTICAL
-        head.addView(a.tv("耗电统计", 24f, Theme.text, true), LinearLayout.LayoutParams(0, a.WRAP, 1f))
-        val clear = a.tv("清空", 14f, Theme.accent, true)
+        head.addView(a.tv("耗电统计", 22f, Theme.text, true), LinearLayout.LayoutParams(0, a.WRAP, 1f))
+        val clear = a.tv("清空", 13.5f, Theme.accent, true)
         clear.setPadding(a.dp(12), a.dp(6), a.dp(4), a.dp(6))
         clear.setOnClickListener { a.confirmResetStats() }
         head.addView(clear)
@@ -244,7 +244,7 @@ class UsagePage(private val a: MainActivity) {
         tvPct = a.tv("—", 14f, Theme.sub)
         tvPct.gravity = Gravity.END
         c1.addView(tvPct)
-        c1.addView(chart, LinearLayout.LayoutParams(a.MATCH, a.dp(190)))
+        c1.addView(chart, LinearLayout.LayoutParams(a.MATCH, a.dp(168)))
         val r1 = LinearLayout(a)
         r1.orientation = LinearLayout.HORIZONTAL
         tvWh = a.tv("—", 13f, Theme.text, false, true)
@@ -256,15 +256,15 @@ class UsagePage(private val a: MainActivity) {
             r1.addView(t, LinearLayout.LayoutParams(0, a.WRAP, 1f))
         }
         c1.addView(r1, a.lp(8))
-        col.addView(c1, a.lp(12))
+        col.addView(c1, a.lp(10))
 
         val c2 = LinearLayout(a)
         c2.orientation = LinearLayout.HORIZONTAL
-        c2.background = Theme.rounded(Theme.card, a.dp(18))
-        c2.setPadding(a.dp(8), a.dp(14), a.dp(8), a.dp(14))
-        tvAvg = a.tv("—", 20f, Theme.accent, true, true)
-        tvUsed = a.tv("—", 20f, Theme.accent, true, true)
-        tvLife = a.tv("—", 20f, Theme.accent, true, true)
+        c2.background = Theme.rounded(Theme.card, a.dp(14))
+        c2.setPadding(a.dp(8), a.dp(12), a.dp(8), a.dp(12))
+        tvAvg = a.tv("—", 19f, Theme.text, true, true)
+        tvUsed = a.tv("—", 19f, Theme.text, true, true)
+        tvLife = a.tv("—", 19f, Theme.text, true, true)
         val names = listOf("平均功耗", "已使用", "理论续航")
         val vals = listOf(tvAvg, tvUsed, tvLife)
         for (i in 0..2) {
@@ -278,12 +278,12 @@ class UsagePage(private val a: MainActivity) {
             cell.addView(n)
             c2.addView(cell, LinearLayout.LayoutParams(0, a.WRAP, 1f))
         }
-        col.addView(c2, a.lp(12))
+        col.addView(c2, a.lp(10))
 
         val c3 = a.card("使用场景")
         appsBox.orientation = LinearLayout.VERTICAL
         c3.addView(appsBox, a.lp(6))
-        col.addView(c3, a.lp(12))
+        col.addView(c3, a.lp(10))
 
         col.addView(
             a.tv("耗电数据来自电池电流 × 电压（整机功率），按前台应用归属。前台应用识别需要 Root；息屏期间记为「息屏待机」。", 11f, Theme.sub),
@@ -328,16 +328,16 @@ class UsagePage(private val a: MainActivity) {
         val row = LinearLayout(a)
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER_VERTICAL
-        row.setPadding(0, a.dp(6), 0, a.dp(6))
+        row.setPadding(0, a.dp(5), 0, a.dp(5))
         val name = labelOf(r.pkg)
         val iv = ImageView(a)
         iv.scaleType = ImageView.ScaleType.FIT_CENTER
         val ic = iconOf(r.pkg)
         if (ic != null) iv.setImageDrawable(ic)
-        row.addView(iv, LinearLayout.LayoutParams(a.dp(44), a.dp(44)))
+        row.addView(iv, LinearLayout.LayoutParams(a.dp(40), a.dp(40)))
         val mid = LinearLayout(a)
         mid.orientation = LinearLayout.VERTICAL
-        val t1 = a.tv(name, 15f, Theme.text, true)
+        val t1 = a.tv(name, 14.5f, Theme.text, true)
         t1.maxLines = 1
         t1.ellipsize = android.text.TextUtils.TruncateAt.END
         mid.addView(t1)
@@ -345,7 +345,7 @@ class UsagePage(private val a: MainActivity) {
             a.tv("AVG: " + Fmt.f2(r.avgW.toFloat()) + "W, " + r.avgT.toInt() + "°C   MAX: " + r.maxT.toInt() + "°C", 12f, Theme.sub)
         )
         val lp = LinearLayout.LayoutParams(0, a.WRAP, 1f)
-        lp.leftMargin = a.dp(12)
+        lp.leftMargin = a.dp(10)
         row.addView(mid, lp)
         row.addView(a.tv(ChartUtil.dur(r.ms), 13f, Theme.sub, false, true))
         return row
@@ -431,14 +431,14 @@ class ChargePage(private val a: MainActivity) {
         sv.isVerticalScrollBarEnabled = false
         val col = LinearLayout(a)
         col.orientation = LinearLayout.VERTICAL
-        col.setPadding(a.dp(16), a.dp(12), a.dp(16), a.dp(20))
+        col.setPadding(a.dp(12), a.dp(8), a.dp(12), a.dp(16))
         sv.addView(col, android.widget.FrameLayout.LayoutParams(a.MATCH, a.WRAP))
 
         val head = LinearLayout(a)
         head.orientation = LinearLayout.HORIZONTAL
         head.gravity = Gravity.CENTER_VERTICAL
-        head.addView(a.tv("充电统计", 24f, Theme.text, true), LinearLayout.LayoutParams(0, a.WRAP, 1f))
-        val clear = a.tv("清空", 14f, Theme.accent, true)
+        head.addView(a.tv("充电统计", 22f, Theme.text, true), LinearLayout.LayoutParams(0, a.WRAP, 1f))
+        val clear = a.tv("清空", 13.5f, Theme.accent, true)
         clear.setPadding(a.dp(12), a.dp(6), a.dp(4), a.dp(6))
         clear.setOnClickListener { a.confirmResetStats() }
         head.addView(clear)
@@ -451,26 +451,26 @@ class ChargePage(private val a: MainActivity) {
         val top = LinearLayout(a)
         top.orientation = LinearLayout.HORIZONTAL
         top.gravity = Gravity.CENTER_VERTICAL
-        top.background = Theme.rounded(Theme.card, a.dp(18))
-        top.setPadding(a.dp(16), a.dp(16), a.dp(16), a.dp(16))
-        top.addView(ring, LinearLayout.LayoutParams(a.dp(110), a.dp(110)))
+        top.background = Theme.rounded(Theme.card, a.dp(14))
+        top.setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12))
+        top.addView(ring, LinearLayout.LayoutParams(a.dp(96), a.dp(96)))
         val right = LinearLayout(a)
         right.orientation = LinearLayout.VERTICAL
-        tvStatus = a.tv("—", 18f, Theme.text, true)
+        tvStatus = a.tv("—", 17f, Theme.text, true)
         right.addView(tvStatus)
-        tvPower = a.tv("—", 14f, Theme.text, false, true)
-        tvPlug = a.tv("—", 14f, Theme.text, false, true)
-        tvTemp = a.tv("—", 14f, Theme.text, false, true)
-        tvVolt = a.tv("—", 14f, Theme.text, false, true)
+        tvPower = a.tv("—", 13.5f, Theme.text, false, true)
+        tvPlug = a.tv("—", 13.5f, Theme.text)
+        tvTemp = a.tv("—", 13.5f, Theme.text, false, true)
+        tvVolt = a.tv("—", 13.5f, Theme.text, false, true)
         right.addView(pair(tvPower, tvPlug), a.lp(8))
         right.addView(pair(tvTemp, tvVolt), a.lp(6))
-        tvCycle = a.tv("—", 13f, Theme.text, false, true)
-        tvCap = a.tv("—", 13f, Theme.text, false, true)
+        tvCycle = a.tv("—", 13f, Theme.text)
+        tvCap = a.tv("—", 13f, Theme.text)
         right.addView(pair(tvCycle, tvCap), a.lp(6))
         val rlp = LinearLayout.LayoutParams(0, a.WRAP, 1f)
-        rlp.leftMargin = a.dp(16)
+        rlp.leftMargin = a.dp(14)
         top.addView(right, rlp)
-        col.addView(top, a.lp(12))
+        col.addView(top, a.lp(10))
 
         // 充电记录
         val c1 = a.card("充电记录（点击查看曲线）")
@@ -478,17 +478,17 @@ class ChargePage(private val a: MainActivity) {
         c1.addView(tvEmpty, a.lp(6))
         listBox.orientation = LinearLayout.VERTICAL
         c1.addView(listBox, a.lp(6))
-        col.addView(c1, a.lp(12))
+        col.addView(c1, a.lp(10))
 
         val c2 = a.card("功率 / 时间")
-        c2.addView(chPower, LinearLayout.LayoutParams(a.MATCH, a.dp(180)))
-        col.addView(c2, a.lp(12))
+        c2.addView(chPower, LinearLayout.LayoutParams(a.MATCH, a.dp(156)))
+        col.addView(c2, a.lp(10))
         val c3 = a.card("电量 / 时间")
-        c3.addView(chLevel, LinearLayout.LayoutParams(a.MATCH, a.dp(180)))
-        col.addView(c3, a.lp(12))
+        c3.addView(chLevel, LinearLayout.LayoutParams(a.MATCH, a.dp(156)))
+        col.addView(c3, a.lp(10))
         val c4 = a.card("温度 / 时间")
-        c4.addView(chTemp, LinearLayout.LayoutParams(a.MATCH, a.dp(180)))
-        col.addView(c4, a.lp(12))
+        c4.addView(chTemp, LinearLayout.LayoutParams(a.MATCH, a.dp(156)))
+        col.addView(c4, a.lp(10))
 
         col.addView(
             a.tv("充电功率为电池端电流 × 电压，可能略低于充电器标称功率。容量按电池计数器估算。「充电控制」和「电流单位校准」暂未实现。", 11f, Theme.sub),
@@ -579,7 +579,7 @@ class ChargePage(private val a: MainActivity) {
         val row = LinearLayout(a)
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER_VERTICAL
-        row.setPadding(a.dp(10), a.dp(10), a.dp(10), a.dp(10))
+        row.setPadding(a.dp(8), a.dp(9), a.dp(8), a.dp(9))
         if (selected) row.background = Theme.rounded(Theme.card2, a.dp(10))
         val time = dateFmt.format(Date(r.start)) + " ~ " + timeFmt.format(Date(r.end))
         val t1 = a.tv(time, 12f, Theme.text, false, true)

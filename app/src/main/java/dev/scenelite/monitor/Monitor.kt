@@ -366,11 +366,15 @@ class Collector(private val ctx: Context) {
     }
 
     private fun fetchGpuInfo(): String {
-        val t = RootShell.run("dumpsys SurfaceFlinger 2>/dev/null | grep -m1 'GLES'", 10000)?.trim().orEmpty()
-        if (t.isEmpty()) return ""
-        val body = t.substringAfter("GLES:", t).trim()
-        val parts = body.split(", ")
-        return if (parts.size >= 3) parts[0] + " " + parts[1] + "\n" + parts.drop(2).joinToString(", ") else body
+        // 注意：dumpsys 里还有 "----RE GLES (Ganesh)----" 分隔行，必须匹配 "GLES:" 才拿到型号行
+        val t = RootShell.run("dumpsys SurfaceFlinger 2>/dev/null | grep -m1 'GLES:'", 10000)?.trim().orEmpty()
+        if (!t.contains("GLES:")) return ""
+        val body = t.substringAfter("GLES:").trim()
+        val adreno = Regex("Adreno[^0-9]*(\\d+)").find(body)
+        if (adreno != null) return "Adreno " + adreno.groupValues[1]
+        val parts = body.split(",").map { it.trim().trim('-', ' ') }.filter { it.isNotEmpty() && !it.contains("---") }
+        val name = if (parts.size >= 2) parts[1] else parts.firstOrNull().orEmpty()
+        return if (name.length in 2..40 && name.any { it.isLetter() }) name else ""
     }
 
     private fun readMem(): Mem {
