@@ -21,7 +21,6 @@ import android.os.StatFs
 import android.os.SystemClock
 import android.text.Editable
 import android.text.TextWatcher
-import android.graphics.drawable.Drawable
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -56,7 +55,7 @@ class MainActivity : Activity(), Monitor.Listener {
     private lateinit var ivGear: ImageView
 
     // ---- 概览页 ----
-    private class CoreCell(val pct: TextView, val spark: SparkView, val freq: TextView, val range: TextView)
+    private class CoreCell(val spark: CoreSparkView, val freq: TextView, val range: TextView)
 
     private lateinit var tvRoot: TextView
     private lateinit var btnService: TextView
@@ -66,21 +65,19 @@ class MainActivity : Activity(), Monitor.Listener {
     private lateinit var tvPhys: TextView
     private lateinit var tvSwap: TextView
     private lateinit var tvMemTail: TextView
+    private lateinit var tvMemDirty: TextView
     private lateinit var gpuRing: RingView
     private lateinit var tvGpuFreq: TextView
     private lateinit var tvGpuLoad: TextView
     private lateinit var tvGpuInfo: TextView
     private lateinit var topBox: LinearLayout
-    private lateinit var tvCpuTemp: TextView
     private lateinit var tvSoc: TextView
     private lateinit var tvCpuLoad: TextView
     private lateinit var cpuSpark: SparkView
     private lateinit var coreGrid: LinearLayout
     private val coreCells = ArrayList<CoreCell>()
     private lateinit var tvPower: TextView
-    private lateinit var tvBattV: TextView
-    private lateinit var tvBattT: TextView
-    private lateinit var tvUptime: TextView
+    private lateinit var tvSysLine: TextView
     private lateinit var tvFps: TextView
     private lateinit var tvFpsSub: TextView
     private lateinit var tvFpsStats: TextView
@@ -93,8 +90,6 @@ class MainActivity : Activity(), Monitor.Listener {
     private lateinit var tvStorageSub: TextView
     private lateinit var tvNetDown: TextView
     private lateinit var tvNetUp: TextView
-    private lateinit var tvLoad: TextView
-    private val appIcons = HashMap<String, Drawable?>()
 
     // ---- 进程页 ----
     private lateinit var procList: ListView
@@ -215,9 +210,9 @@ class MainActivity : Activity(), Monitor.Listener {
     internal fun card(title: String): LinearLayout {
         val c = LinearLayout(this)
         c.orientation = LinearLayout.VERTICAL
-        c.background = Theme.rounded(Theme.card, dp(14))
-        c.setPadding(dp(14), dp(11), dp(14), dp(11))
-        c.addView(tv(title, 12f, Theme.sub, true))
+        c.background = Theme.rounded(Theme.card, dp(12))
+        c.setPadding(dp(14), dp(12), dp(14), dp(12))
+        c.addView(tv(title, 11.5f, Theme.sub))
         return c
     }
 
@@ -236,7 +231,7 @@ class MainActivity : Activity(), Monitor.Listener {
 
     /** 扁平小按钮（原版式文字/胶囊按钮，不用系统 Button 的厚重默认样式）。 */
     private fun button(label: String, onTap: () -> Unit): TextView {
-        val b = tv(label, 13.5f, Theme.text, true)
+        val b = tv(label, 13f, Theme.text)
         b.gravity = Gravity.CENTER
         b.setPadding(dp(12), dp(9), dp(12), dp(9))
         b.background = Theme.rounded(Theme.card2, dp(10))
@@ -259,23 +254,9 @@ class MainActivity : Activity(), Monitor.Listener {
     private fun plainCard(): LinearLayout {
         val c = LinearLayout(this)
         c.orientation = LinearLayout.VERTICAL
-        c.background = Theme.rounded(Theme.card, dp(14))
-        c.setPadding(dp(14), dp(11), dp(14), dp(11))
+        c.background = Theme.rounded(Theme.card, dp(12))
+        c.setPadding(dp(14), dp(12), dp(14), dp(12))
         return c
-    }
-
-    private fun iconRow(res: Int, t: TextView): View {
-        val row = LinearLayout(this)
-        row.orientation = LinearLayout.HORIZONTAL
-        row.gravity = Gravity.CENTER_VERTICAL
-        row.setPadding(0, dp(5), 0, dp(5))
-        val iv = ImageView(this)
-        iv.setImageResource(res)
-        iv.setColorFilter(Theme.sub)
-        row.addView(iv, LinearLayout.LayoutParams(dp(20), dp(20)))
-        t.setPadding(dp(8), 0, 0, 0)
-        row.addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
-        return row
     }
 
     private fun centered(t: TextView): TextView {
@@ -303,34 +284,42 @@ class MainActivity : Activity(), Monitor.Listener {
         memRow.orientation = LinearLayout.HORIZONTAL
         memRow.gravity = Gravity.CENTER_VERTICAL
         memRing = RingView(this)
-        memRing.ringColor = Theme.accentSoft
+        memRing.ringColor = Theme.accent
         memRing.centerText = "Memory"
-        memRow.addView(memRing, LinearLayout.LayoutParams(dp(76), dp(76)))
+        memRow.addView(memRing, LinearLayout.LayoutParams(dp(84), dp(84)))
         val mc = LinearLayout(this)
         mc.orientation = LinearLayout.VERTICAL
         barPhys = bar()
+        barPhys.fixedColor = Theme.barBlue
         mc.addView(barPhys, barLp(0))
         tvPhys = tv("", 13f, Theme.text)
         tvPhys.maxLines = 1
         mc.addView(tvPhys, lp(4))
         barSwap = bar()
+        barSwap.fixedColor = Theme.barPink
         mc.addView(barSwap, barLp(10))
         tvSwap = tv("", 13f, Theme.text)
         tvSwap.maxLines = 1
         mc.addView(tvSwap, lp(4))
+        val tailRow = LinearLayout(this)
+        tailRow.orientation = LinearLayout.HORIZONTAL
         tvMemTail = tv("", 11.5f, Theme.sub)
         tvMemTail.maxLines = 1
-        mc.addView(tvMemTail, lp(8))
+        tailRow.addView(tvMemTail, LinearLayout.LayoutParams(0, WRAP, 1f))
+        tvMemDirty = tv("", 11.5f, Theme.sub)
+        tvMemDirty.maxLines = 1
+        tailRow.addView(tvMemDirty)
+        mc.addView(tailRow, lp(8))
         val mlp = LinearLayout.LayoutParams(0, WRAP, 1f)
         mlp.leftMargin = dp(14)
-        mlp.rightMargin = dp(8)
+        mlp.rightMargin = dp(2)
         memRow.addView(mc, mlp)
         val clean = ImageView(this)
         clean.setImageResource(R.drawable.ic_clean)
-        clean.setPadding(dp(8), dp(8), dp(8), dp(8))
-        clean.background = Theme.rounded(Theme.accent, dp(18))
+        clean.setPadding(dp(5), dp(5), dp(5), dp(5))
+        clean.setColorFilter(Theme.sub)
         clean.setOnClickListener { cleanMemory() }
-        memRow.addView(clean, LinearLayout.LayoutParams(dp(36), dp(36)))
+        memRow.addView(clean, LinearLayout.LayoutParams(dp(28), dp(28)))
         mem.addView(memRow)
         col.addView(mem, lp(0))
 
@@ -340,19 +329,18 @@ class MainActivity : Activity(), Monitor.Listener {
         gpuRow.orientation = LinearLayout.HORIZONTAL
         gpuRow.gravity = Gravity.CENTER_VERTICAL
         gpuRing = RingView(this)
-        gpuRing.ringColor = Theme.accentSoft
+        gpuRing.ringColor = Theme.accent
         gpuRing.centerText = "GPU"
-        gpuRow.addView(gpuRing, LinearLayout.LayoutParams(dp(76), dp(76)))
+        gpuRow.addView(gpuRing, LinearLayout.LayoutParams(dp(84), dp(84)))
         val gc = LinearLayout(this)
         gc.orientation = LinearLayout.VERTICAL
-        tvGpuFreq = tv("—", 22f, Theme.text, true)
+        tvGpuFreq = tv("--Mhz", 18f, Theme.text, true)
         tvGpuFreq.maxLines = 1
         gc.addView(tvGpuFreq)
-        tvGpuLoad = tv("", 13.5f, Theme.sub)
+        tvGpuLoad = tv("", 13f, Theme.sub)
         gc.addView(tvGpuLoad, lp(2))
-        tvGpuInfo = tv("", 11f, Theme.sub)
-        tvGpuInfo.maxLines = 1
-        tvGpuInfo.ellipsize = android.text.TextUtils.TruncateAt.END
+        tvGpuInfo = tv("", 11.5f, Theme.sub)
+        tvGpuInfo.maxLines = 2
         gc.addView(tvGpuInfo, lp(6))
         val glp = LinearLayout.LayoutParams(0, WRAP, 1f)
         glp.leftMargin = dp(14)
@@ -376,16 +364,18 @@ class MainActivity : Activity(), Monitor.Listener {
         val rc = LinearLayout(this)
         rc.orientation = LinearLayout.VERTICAL
         rc.gravity = Gravity.CENTER_HORIZONTAL
-        tvCpuTemp = tv("", 13f, Theme.sub)
-        tvCpuTemp.gravity = Gravity.END
-        rc.addView(tvCpuTemp, LinearLayout.LayoutParams(MATCH, WRAP))
-        rc.addView(centered(tv("CPU", 22f, Theme.sub, true)), lp(6))
+        val cpuChart = FrameLayout(this)
         cpuSpark = SparkView(this, 14)
-        rc.addView(cpuSpark, LinearLayout.LayoutParams(dp(132), dp(22)))
-        tvSoc = centered(tv("", 16f, Theme.text, true))
+        cpuChart.addView(cpuSpark, FrameLayout.LayoutParams(MATCH, MATCH))
+        val cpuLabel = centered(tv("CPU", 15f, Theme.sub))
+        val clp = FrameLayout.LayoutParams(MATCH, WRAP)
+        clp.gravity = Gravity.CENTER
+        cpuChart.addView(cpuLabel, clp)
+        rc.addView(cpuChart, LinearLayout.LayoutParams(MATCH, dp(58)))
+        tvSoc = centered(tv("", 15f, Theme.text, true))
         tvSoc.maxLines = 1
         rc.addView(tvSoc, lp(4))
-        tvCpuLoad = centered(tv("", 13f, Theme.sub))
+        tvCpuLoad = centered(tv("", 12f, Theme.sub))
         rc.addView(tvCpuLoad, lp(2))
         cpuTop.addView(rc, LinearLayout.LayoutParams(0, WRAP, 1f))
         cpu.addView(cpuTop)
@@ -399,28 +389,40 @@ class MainActivity : Activity(), Monitor.Listener {
         cpu.addView(coreGrid, lp(10))
         col.addView(cpu, lp(10))
 
-        // ---- 功耗 + 系统 ----
+        // ---- 底部两条薄卡（原版式：插头+电流 / Android 版本）----
         val bottom = LinearLayout(this)
         bottom.orientation = LinearLayout.HORIZONTAL
-        val pc = plainCard()
-        tvPower = tv("—", 20f, Theme.text, true)
-        pc.addView(iconRow(R.drawable.ic_nav_bolt, tvPower))
-        tvBattV = tv("—", 16f, Theme.text, true)
-        pc.addView(iconRow(R.drawable.ic_nav_battery, tvBattV))
-        tvBattT = tv("—", 16f, Theme.text, true)
-        pc.addView(iconRow(R.drawable.ic_temp, tvBattT))
-        val pcl = LinearLayout.LayoutParams(0, MATCH, 1f)
-        pcl.rightMargin = dp(6)
+        fun thinCard(): LinearLayout {
+            val c = LinearLayout(this)
+            c.orientation = LinearLayout.HORIZONTAL
+            c.gravity = Gravity.CENTER_VERTICAL
+            c.background = Theme.rounded(Theme.card, dp(12))
+            c.setPadding(dp(14), dp(10), dp(14), dp(10))
+            return c
+        }
+        val pc = thinCard()
+        val plug = ImageView(this)
+        plug.setImageResource(R.drawable.ic_plug)
+        plug.setColorFilter(Theme.sub)
+        pc.addView(plug, LinearLayout.LayoutParams(dp(22), dp(22)))
+        tvPower = tv("—", 15f, Theme.text)
+        tvPower.maxLines = 1
+        tvPower.setPadding(dp(10), 0, 0, 0)
+        pc.addView(tvPower, LinearLayout.LayoutParams(0, WRAP, 1f))
+        val pcl = LinearLayout.LayoutParams(0, dp(44), 1f)
+        pcl.rightMargin = dp(5)
         bottom.addView(pc, pcl)
-        val sc = plainCard()
-        sc.addView(tv("Android " + Build.VERSION.RELEASE, 18f, Theme.sub, true), lp(4))
-        tvUptime = tv("", 14f, Theme.sub, true)
-        sc.addView(tvUptime, lp(10))
-        sc.addView(tv(Build.MANUFACTURER + " " + Build.MODEL, 12f, Theme.sub), lp(8))
-        tvLoad = tv("", 12f, Theme.sub)
-        sc.addView(tvLoad, lp(6))
-        val scl = LinearLayout.LayoutParams(0, MATCH, 1f)
-        scl.leftMargin = dp(6)
+        val sc = thinCard()
+        val andIv = ImageView(this)
+        andIv.setImageResource(R.drawable.ic_android)
+        andIv.setColorFilter(Theme.sub)
+        sc.addView(andIv, LinearLayout.LayoutParams(dp(22), dp(22)))
+        val tvAndroid = tv("Android " + Build.VERSION.RELEASE, 15f, Theme.text)
+        tvAndroid.maxLines = 1
+        tvAndroid.setPadding(dp(10), 0, 0, 0)
+        sc.addView(tvAndroid, LinearLayout.LayoutParams(0, WRAP, 1f))
+        val scl = LinearLayout.LayoutParams(0, dp(44), 1f)
+        scl.leftMargin = dp(5)
         bottom.addView(sc, scl)
         col.addView(bottom, lp(10))
 
@@ -429,7 +431,7 @@ class MainActivity : Activity(), Monitor.Listener {
         val fpsHead = LinearLayout(this)
         fpsHead.orientation = LinearLayout.HORIZONTAL
         fpsHead.gravity = Gravity.CENTER_VERTICAL
-        fpsHead.addView(tv("前台应用帧率", 12f, Theme.sub, true), LinearLayout.LayoutParams(0, WRAP, 1f))
+        fpsHead.addView(tv("前台应用帧率", 11.5f, Theme.sub), LinearLayout.LayoutParams(0, WRAP, 1f))
         tvFpsStats = tv("", 11.5f, Theme.sub)
         tvFpsStats.gravity = Gravity.END
         fpsHead.addView(tvFpsStats)
@@ -437,7 +439,7 @@ class MainActivity : Activity(), Monitor.Listener {
         val fpsRow = LinearLayout(this)
         fpsRow.orientation = LinearLayout.HORIZONTAL
         fpsRow.gravity = Gravity.BOTTOM
-        tvFps = tv("--", 28f, Theme.text, true)
+        tvFps = tv("--", 24f, Theme.text, true)
         fpsRow.addView(tvFps)
         val fpsUnit = tv(" FPS", 13f, Theme.sub, true)
         fpsUnit.setPadding(0, 0, 0, dp(5))
@@ -458,8 +460,8 @@ class MainActivity : Activity(), Monitor.Listener {
         val tempHead = LinearLayout(this)
         tempHead.orientation = LinearLayout.HORIZONTAL
         tempHead.gravity = Gravity.CENTER_VERTICAL
-        tempHead.addView(tv("温度", 12f, Theme.sub, true), LinearLayout.LayoutParams(0, WRAP, 1f))
-        tempHead.addView(tv("全部温区 ›", 12f, Theme.accent, true))
+        tempHead.addView(tv("温度", 11.5f, Theme.sub), LinearLayout.LayoutParams(0, WRAP, 1f))
+        tempHead.addView(tv("全部温区 ›", 12f, Theme.accent))
         misc.addView(tempHead)
         tempBox = LinearLayout(this)
         tempBox.orientation = LinearLayout.VERTICAL
@@ -481,7 +483,7 @@ class MainActivity : Activity(), Monitor.Listener {
         val stHead = LinearLayout(this)
         stHead.orientation = LinearLayout.HORIZONTAL
         stHead.gravity = Gravity.CENTER_VERTICAL
-        stHead.addView(tv("存储", 12f, Theme.sub, true), LinearLayout.LayoutParams(0, WRAP, 1f))
+        stHead.addView(tv("存储", 11.5f, Theme.sub), LinearLayout.LayoutParams(0, WRAP, 1f))
         tvStorageSub = tv("", 11.5f, Theme.sub)
         stHead.addView(tvStorageSub)
         misc.addView(stHead)
@@ -496,13 +498,18 @@ class MainActivity : Activity(), Monitor.Listener {
         val netRow = LinearLayout(this)
         netRow.orientation = LinearLayout.HORIZONTAL
         netRow.gravity = Gravity.CENTER_VERTICAL
-        netRow.addView(tv("网络", 12f, Theme.sub, true), LinearLayout.LayoutParams(0, WRAP, 1f))
-        tvNetDown = tv("↓ —", 15f, Theme.text, true, true)
-        tvNetUp = tv("↑ —", 15f, Theme.text, true, true)
+        netRow.addView(tv("网络", 11.5f, Theme.sub), LinearLayout.LayoutParams(0, WRAP, 1f))
+        tvNetDown = tv("↓ —", 13.5f, Theme.text, false, true)
+        tvNetUp = tv("↑ —", 13.5f, Theme.text, false, true)
         netRow.addView(tvNetDown)
         tvNetUp.setPadding(dp(16), 0, 0, 0)
         netRow.addView(tvNetUp)
         misc.addView(netRow)
+        misc.addView(divider())
+        tvSysLine = tv("", 11.5f, Theme.sub)
+        tvSysLine.maxLines = 1
+        tvSysLine.ellipsize = android.text.TextUtils.TruncateAt.END
+        misc.addView(tvSysLine)
         col.addView(misc, lp(10))
 
         return sv
@@ -524,25 +531,23 @@ class MainActivity : Activity(), Monitor.Listener {
             if (i % 4 == 0) {
                 val r = LinearLayout(this)
                 r.orientation = LinearLayout.HORIZONTAL
-                coreGrid.addView(r, lp(if (i == 0) 0 else 10))
+                coreGrid.addView(r, lp(if (i == 0) 0 else 14))
                 rowBox = r
             }
             val cell = LinearLayout(this)
             cell.orientation = LinearLayout.VERTICAL
             cell.gravity = Gravity.CENTER_HORIZONTAL
-            val pct = centered(tv("", 14f, Theme.sub, true))
-            pct.maxLines = 1
-            val spark = SparkView(this, 6)
-            val freq = centered(tv("", 14f, Theme.text, true))
+            cell.setPadding(dp(4), 0, dp(4), 0)
+            val spark = CoreSparkView(this)
+            val freq = centered(tv("", 15f, Theme.text, true))
             freq.maxLines = 1
-            val range = centered(tv("", 9f, Theme.sub))
+            val range = centered(tv("", 10f, Theme.sub))
             range.maxLines = 1
-            cell.addView(pct, LinearLayout.LayoutParams(MATCH, WRAP))
-            cell.addView(spark, LinearLayout.LayoutParams(dp(48), dp(16)))
+            cell.addView(spark, LinearLayout.LayoutParams(MATCH, dp(38)))
             cell.addView(freq, LinearLayout.LayoutParams(MATCH, WRAP))
             cell.addView(range, LinearLayout.LayoutParams(MATCH, WRAP))
             rowBox?.addView(cell, LinearLayout.LayoutParams(0, WRAP, 1f))
-            coreCells.add(CoreCell(pct, spark, freq, range))
+            coreCells.add(CoreCell(spark, freq, range))
         }
     }
 
@@ -567,45 +572,43 @@ class MainActivity : Activity(), Monitor.Listener {
             val phys = ((m.totalKb - m.availKb) * 100 / m.totalKb).toInt()
             memRing.value = phys
             barPhys.value = phys
-            tvPhys.text = "物理 " + phys + "% · " + Fmt.f1((m.totalKb - m.availKb) / 1048576f) + "/" + Fmt.f1(m.totalKb / 1048576f) + "GB"
+            tvPhys.text = "物理内存   " + phys + "% (" + Fmt.f1(m.totalKb / 1048576f) + "GB)"
             val swapPct = if (m.swapTotalKb > 0) ((m.swapTotalKb - m.swapFreeKb) * 100 / m.swapTotalKb).toInt() else 0
             barSwap.value = swapPct
-            tvSwap.text = "交换 " + swapPct + "% · " + Fmt.f1((m.swapTotalKb - m.swapFreeKb) / 1048576f) + "/" + Fmt.f1(m.swapTotalKb / 1048576f) + "GB"
+            tvSwap.text = "交换分区   " + swapPct + "% (" + Fmt.f1(m.swapTotalKb / 1048576f) + "GB)"
             tvMemTail.text = "SwapCached " + (m.swapCachedKb / 1024) + "MB"
+            tvMemDirty.text = "Dirty " + (m.dirtyKb / 1024) + "MB"
         }
 
         // GPU
         gpuRing.value = if (s.gpuUsage < 0) 0 else s.gpuUsage
-        tvGpuFreq.text = if (s.gpuFreqMhz >= 1000) Fmt.ghz(s.gpuFreqMhz) else if (s.gpuFreqMhz > 0) s.gpuFreqMhz.toString() + "MHz" else "—"
-        tvGpuLoad.text = "负载 " + Fmt.pct(s.gpuUsage)
+        tvGpuFreq.text = Fmt.mhz(s.gpuFreqMhz)
+        tvGpuLoad.text = "负载： " + if (s.gpuUsage < 0) "--%" else s.gpuUsage.toString() + "%"
         tvGpuInfo.text = s.gpuInfo
         tvGpuInfo.visibility = if (s.gpuInfo.isEmpty()) View.GONE else View.VISIBLE
 
         // CPU
-        val cpuT = s.tempGroups.firstOrNull { it.first == "CPU" }
-        tvCpuTemp.text = if (cpuT != null) Fmt.f1(cpuT.second) + "°C" else ""
-        val lay = socLayout(s.cores)
-        tvSoc.text = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else Build.HARDWARE
-        tvCpuLoad.text = "负载 " + Fmt.pct(s.cpuTotal) + (if (lay.isNotEmpty()) " · " + lay + " 核" else "")
+        val soc = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else Build.HARDWARE
+        tvSoc.text = soc + " (" + s.cores.size + " Cores)"
+        tvCpuLoad.text = "负载： " + if (s.cpuTotal < 0) "--%" else s.cpuTotal.toString() + "%"
         cpuSpark.push(if (s.cpuTotal < 0) 0 else s.cpuTotal)
         ensureCoreCells(s.cores.size)
         for (i in s.cores.indices) {
             val c = s.cores[i]
             val cell = coreCells[i]
-            cell.pct.text = c.usage.toString() + "%"
             cell.spark.push(c.usage)
-            cell.freq.text = Fmt.ghz(c.freqMhz)
-            cell.range.text = if (c.maxMhz > 0) Fmt.f2(c.minMhz / 1000f) + "~" + Fmt.ghz(c.maxMhz) else ""
+            cell.freq.text = Fmt.mhz(c.freqMhz)
+            cell.range.text = if (c.maxMhz > 0) c.minMhz.toString() + "~" + c.maxMhz + "Mhz" else ""
         }
 
-        // 功耗 / 电池
-        tvPower.text = Fmt.watts(s.charging, s.powerW)
-        tvBattV.text = s.battPct.toString() + "%  " + Fmt.f2(s.voltageMv / 1000f) + "v"
-        tvBattT.text = Fmt.f1(s.battTemp) + "°C"
+        // 功耗 / 电池：薄卡显示电流+功率，其余并入合并卡尾行
+        val maSigned = if (s.charging) kotlin.math.abs(s.currentMa) else -kotlin.math.abs(s.currentMa)
+        tvPower.text = maSigned.toString() + "mA  " + Fmt.watts(s.charging, s.powerW)
         val up = SystemClock.elapsedRealtime() / 1000
-        tvUptime.text = "已开机  " + String.format(java.util.Locale.US, "%02d:%02d:%02d", up / 3600, (up % 3600) / 60, up % 60)
-
-        tvLoad.text = if (s.loadAvg >= 0f) "负载 " + Fmt.f2(s.loadAvg) else ""
+        tvSysLine.text = "电池 " + s.battPct + "% · " + Fmt.f2(s.voltageMv / 1000f) + "v · " +
+            Fmt.f1(s.battTemp) + "°C · 已开机 " +
+            String.format(java.util.Locale.US, "%02d:%02d:%02d", up / 3600, (up % 3600) / 60, up % 60) +
+            (if (s.loadAvg >= 0f) " · 负载 " + Fmt.f2(s.loadAvg) else "")
 
         // 温度分组：签名没变就不重建，避免每秒重排
         val sig = s.tempGroups.joinToString("|") { it.first + "=" + Fmt.f1(it.second) }
@@ -627,7 +630,7 @@ class MainActivity : Activity(), Monitor.Listener {
                     val cell = LinearLayout(this)
                     cell.orientation = LinearLayout.VERTICAL
                     cell.gravity = Gravity.CENTER_HORIZONTAL
-                    val v = centered(tv(Fmt.f1(g.second) + "°", 16f, tempColor(g.second), true))
+                    val v = centered(tv(Fmt.f1(g.second) + "°", 14f, tempColor(g.second)))
                     cell.addView(v, LinearLayout.LayoutParams(MATCH, WRAP))
                     cell.addView(centered(tv(g.first, 10.5f, Theme.sub)), LinearLayout.LayoutParams(MATCH, WRAP))
                     rowBox?.addView(cell, LinearLayout.LayoutParams(0, WRAP, 1f))
@@ -689,17 +692,7 @@ class MainActivity : Activity(), Monitor.Listener {
             .show()
     }
 
-    private fun iconFor(p: Proc): Drawable? {
-        if (appIcons.size > 60) appIcons.clear()
-        val key = if (p.pkg.isNotEmpty()) p.pkg else "?"
-        return appIcons.getOrPut(key) {
-            try {
-                if (p.pkg.isNotEmpty()) packageManager.getApplicationIcon(p.pkg) else getDrawable(android.R.drawable.sym_def_app_icon)
-            } catch (_: Exception) {
-                getDrawable(android.R.drawable.sym_def_app_icon)
-            }
-        }
-    }
+    private fun iconFor(p: Proc): android.graphics.drawable.Drawable = AppIcons.get(this, p.pkg)
 
     /** 概览 CPU 卡片左侧：CPU 占用最高的 5 个进程。 */
     private fun bindTop5() {
@@ -713,20 +706,21 @@ class MainActivity : Activity(), Monitor.Listener {
             val row = LinearLayout(this)
             row.orientation = LinearLayout.HORIZONTAL
             row.gravity = Gravity.CENTER_VERTICAL
-            row.setPadding(0, dp(3), 0, dp(3))
+            row.setPadding(0, dp(4), 0, dp(4))
             val iv = ImageView(this)
             iv.setImageDrawable(iconFor(p))
-            row.addView(iv, LinearLayout.LayoutParams(dp(24), dp(24)))
-            val name = tv(p.label, 12.5f, Theme.text)
-            name.maxLines = 1
+            iv.scaleType = ImageView.ScaleType.FIT_CENTER
+            row.addView(iv, LinearLayout.LayoutParams(dp(18), dp(18)))
+            val name = tv(p.label, 12f, Theme.text)
+            name.maxLines = 2
             name.ellipsize = android.text.TextUtils.TruncateAt.END
             val nlp = LinearLayout.LayoutParams(0, WRAP, 1f)
-            nlp.leftMargin = dp(8)
+            nlp.leftMargin = dp(7)
             row.addView(name, nlp)
-            val pctTv = tv(Fmt.f1(p.cpu) + "%", 11.5f, Theme.sub)
+            val pctTv = tv(Fmt.f1(p.cpu) + "%", 11f, Theme.sub)
             pctTv.gravity = Gravity.END
             pctTv.maxLines = 1
-            row.addView(pctTv, LinearLayout.LayoutParams(dp(46), WRAP))
+            row.addView(pctTv, LinearLayout.LayoutParams(dp(42), WRAP))
             topBox.addView(row)
         }
     }
@@ -788,7 +782,7 @@ class MainActivity : Activity(), Monitor.Listener {
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
         col.setPadding(dp(12), dp(8), dp(12), 0)
-        col.addView(tv("后台进程", 22f, Theme.text, true))
+        col.addView(tv("后台进程", 19f, Theme.text, true))
         procHint = tv("读取中…", 12f, Theme.sub)
         col.addView(procHint)
 
@@ -845,6 +839,7 @@ class MainActivity : Activity(), Monitor.Listener {
         procBusy = true
         exec.execute {
             val list = try { sampler.sample() } catch (_: Exception) { null }
+            if (list != null) AppIcons.preload(this, list.map { it.pkg }.toSet())
             runOnUiThread {
                 procBusy = false
                 if (list == null) {
@@ -909,7 +904,7 @@ class MainActivity : Activity(), Monitor.Listener {
         }
     }
 
-    private class Holder(val title: TextView, val sub: TextView, val right: TextView)
+    private class Holder(val iv: ImageView, val title: TextView, val sub: TextView, val right: TextView)
 
     private inner class ProcAdapter : BaseAdapter() {
         var data: List<Proc> = emptyList()
@@ -926,10 +921,15 @@ class MainActivity : Activity(), Monitor.Listener {
                 row.orientation = LinearLayout.HORIZONTAL
                 row.gravity = Gravity.CENTER_VERTICAL
                 row.background = Theme.rounded(Theme.card, dp(12))
-                row.setPadding(dp(12), dp(9), dp(12), dp(9))
+                row.setPadding(dp(12), dp(8), dp(12), dp(8))
+                val iv = ImageView(this@MainActivity)
+                iv.scaleType = ImageView.ScaleType.FIT_CENTER
+                val ivLp = LinearLayout.LayoutParams(dp(36), dp(36))
+                ivLp.rightMargin = dp(10)
+                row.addView(iv, ivLp)
                 val texts = LinearLayout(this@MainActivity)
                 texts.orientation = LinearLayout.VERTICAL
-                val t = tv("", 13.5f, Theme.text, true)
+                val t = tv("", 13.5f, Theme.text)
                 t.maxLines = 1
                 t.ellipsize = android.text.TextUtils.TruncateAt.END
                 val s = tv("", 11f, Theme.sub)
@@ -937,14 +937,14 @@ class MainActivity : Activity(), Monitor.Listener {
                 s.ellipsize = android.text.TextUtils.TruncateAt.END
                 texts.addView(t)
                 texts.addView(s)
-                val r = tv("", 11.5f, Theme.text, true, true)
+                val r = tv("", 11.5f, Theme.text, false, true)
                 r.gravity = Gravity.END
                 row.addView(texts, LinearLayout.LayoutParams(0, WRAP, 1f))
                 row.addView(r, LinearLayout.LayoutParams(WRAP, WRAP))
                 val outer = LinearLayout(this@MainActivity)
                 outer.setPadding(0, 0, 0, dp(5))
                 outer.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
-                outer.tag = Holder(t, s, r)
+                outer.tag = Holder(iv, t, s, r)
                 v = outer
                 h = outer.tag as Holder
             } else {
@@ -952,6 +952,7 @@ class MainActivity : Activity(), Monitor.Listener {
                 h = convertView.tag as Holder
             }
             val p = data[position]
+            h.iv.setImageDrawable(iconFor(p))
             h.title.text = p.label
             h.sub.text = (if (p.uid < 10000) "系统 · " else "") + (if (p.pkg.isNotEmpty() && p.pkg != p.label) p.name else "PID " + p.pid) + " · UID " + p.uid
             h.right.text = (p.rssKb / 1024).toString() + " MB\n" + Fmt.f1(p.cpu) + "%"
@@ -995,7 +996,7 @@ class MainActivity : Activity(), Monitor.Listener {
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
         box.setPadding(dp(20), dp(14), dp(20), dp(4))
-        box.addView(tv(p.label, 20f, Theme.text, true))
+        box.addView(tv(p.label, 17f, Theme.text, true))
         val loading = tv("读取中…", 13f, Theme.sub)
         box.addView(loading, lp(8))
         val sv = ScrollView(this)
@@ -1183,7 +1184,7 @@ class MainActivity : Activity(), Monitor.Listener {
         col.orientation = LinearLayout.VERTICAL
         col.setPadding(dp(12), dp(8), dp(12), dp(16))
         sv.addView(col, FrameLayout.LayoutParams(MATCH, WRAP))
-        col.addView(tv("设备", 22f, Theme.text, true))
+        col.addView(tv("设备", 19f, Theme.text, true))
 
         val c1 = card("机型")
         infoRow(c1, "型号", "model")
@@ -1320,7 +1321,7 @@ class MainActivity : Activity(), Monitor.Listener {
         col.orientation = LinearLayout.VERTICAL
         col.setPadding(dp(12), dp(8), dp(12), dp(16))
         sv.addView(col, FrameLayout.LayoutParams(MATCH, WRAP))
-        col.addView(tv("设置", 22f, Theme.text, true))
+        col.addView(tv("设置", 19f, Theme.text, true))
 
         val svc = card("常驻监控")
         svc.addView(tv("通知栏显示当前应用与功耗，点击通知弹出悬浮菜单；同时在后台记录耗电 / 充电统计。", 12f, Theme.sub), lp(6))
@@ -1430,7 +1431,7 @@ class MainActivity : Activity(), Monitor.Listener {
         val code = if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else pi.versionCode.toLong()
         (pi.versionName ?: "?") + " (" + code + ")"
     } catch (_: Exception) {
-        "0.5.1"
+        "0.6.0"
     }
 
     private fun runDiag() {
@@ -1486,7 +1487,7 @@ class MainActivity : Activity(), Monitor.Listener {
         val bar = LinearLayout(this)
         bar.orientation = LinearLayout.HORIZONTAL
         bar.gravity = Gravity.CENTER_VERTICAL
-        bar.setPadding(dp(10), dp(8), dp(10), dp(6))
+        bar.setPadding(dp(12), dp(8), dp(12), dp(6))
         val res = intArrayOf(
             R.drawable.ic_nav_home, R.drawable.ic_nav_list, R.drawable.ic_nav_battery,
             R.drawable.ic_nav_bolt, R.drawable.ic_nav_device
@@ -1502,7 +1503,7 @@ class MainActivity : Activity(), Monitor.Listener {
             val iv = ImageView(this)
             iv.setImageResource(res[i])
             cell.addView(iv, LinearLayout.LayoutParams(dp(24), dp(24)))
-            val t = centered(tv(names[i], 10.5f, Theme.sub, true))
+            val t = centered(tv(names[i], 11f, Theme.sub))
             t.setPadding(0, dp(2), 0, 0)
             cell.addView(t, LinearLayout.LayoutParams(MATCH, WRAP))
             cell.setOnClickListener { selectPage(i) }

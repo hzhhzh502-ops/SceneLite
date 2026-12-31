@@ -24,7 +24,8 @@ data class Mem(
     val availKb: Long,
     val swapTotalKb: Long,
     val swapFreeKb: Long,
-    val swapCachedKb: Long
+    val swapCachedKb: Long,
+    val dirtyKb: Long = 0
 )
 
 data class Snapshot(
@@ -384,6 +385,7 @@ class Collector(private val ctx: Context) {
         var swapT = 0L
         var swapF = 0L
         var swapC = 0L
+        var dirty = 0L
         try {
             var found = 0
             File("/proc/meminfo").bufferedReader().useLines { lines ->
@@ -398,14 +400,15 @@ class Collector(private val ctx: Context) {
                         "SwapTotal" -> { swapT = v; found++ }
                         "SwapFree" -> { swapF = v; found++ }
                         "SwapCached" -> { swapC = v; found++ }
+                        "Dirty" -> { dirty = v; found++ }
                     }
-                    if (found >= 6) break
+                    if (found >= 7) break
                 }
               }
             }
         } catch (_: Exception) {
         }
-        return Mem(total, free, avail, swapT, swapF, swapC)
+        return Mem(total, free, avail, swapT, swapF, swapC, dirty)
     }
 
     private fun loadZoneTypes() {

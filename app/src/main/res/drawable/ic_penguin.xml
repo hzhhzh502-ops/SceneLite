@@ -1,0 +1,32 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="48" android:viewportHeight="48">
+    <!-- Linux 小企鹅（Tux 风格简笔，自己画的几何形）：黄脚 -->
+    <path android:fillColor="#F5B921"
+        android:pathData="M9,44.5 a5.5,2.4 0 1,0 11,0 a5.5,2.4 0 1,0 -11,0"/>
+    <path android:fillColor="#F5B921"
+        android:pathData="M28,44.5 a5.5,2.4 0 1,0 11,0 a5.5,2.4 0 1,0 -11,0"/>
+    <!-- 翅膀 -->
+    <path android:fillColor="#222222"
+        android:pathData="M13.5,19 C8,23 6.5,31 9,36 C11,32.5 13,27.5 14,23 Z"/>
+    <path android:fillColor="#222222"
+        android:pathData="M34.5,19 C40,23 41.5,31 39,36 C37,32.5 35,27.5 34,23 Z"/>
+    <!-- 黑身体 -->
+    <path android:fillColor="#222222"
+        android:pathData="M24,3.5 C31.5,3.5 36.5,10.5 36.5,20 C36.5,33 31,43.5 24,43.5 C17,43.5 11.5,33 11.5,20 C11.5,10.5 16.5,3.5 24,3.5 Z"/>
+    <!-- 白肚皮 -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M24,17 C29.5,17 32.5,23.5 32.5,30 C32.5,38 28.5,43.5 24,43.5 C19.5,43.5 15.5,38 15.5,30 C15.5,23.5 18.5,17 24,17 Z"/>
+    <!-- 眼睛 -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M16.8,11 a3.4,4 0 1,0 6.8,0 a3.4,4 0 1,0 -6.8,0"/>
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M24.4,11 a3.4,4 0 1,0 6.8,0 a3.4,4 0 1,0 -6.8,0"/>
+    <path android:fillColor="#222222"
+        android:pathData="M18.6,11.8 a1.5,1.9 0 1,0 3,0 a1.5,1.9 0 1,0 -3,0"/>
+    <path android:fillColor="#222222"
+        android:pathData="M26.4,11.8 a1.5,1.9 0 1,0 3,0 a1.5,1.9 0 1,0 -3,0"/>
+    <!-- 黄嘴 -->
+    <path android:fillColor="#F5B921"
+        android:pathData="M19.5,14.8 L28.5,14.8 L24,19 Z"/>
+</vector>

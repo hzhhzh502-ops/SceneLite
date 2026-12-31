@@ -89,7 +89,7 @@ class RingView(ctx: Context) : View(ctx) {
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        val sw = w * 0.085f
+        val sw = w * 0.135f
         track.strokeWidth = sw
         arc.strokeWidth = sw
         arc.color = ringColor
@@ -99,10 +99,12 @@ class RingView(ctx: Context) : View(ctx) {
         val ct = centerText
         if (ct != null) {
             txt.color = Theme.sub
-            txt.textSize = w * 0.15f
+            txt.typeface = Typeface.DEFAULT
+            txt.textSize = w * 0.16f
             canvas.drawText(ct, w / 2, h / 2 + txt.textSize * 0.35f, txt)
         } else {
             txt.color = Theme.text
+            txt.typeface = Typeface.DEFAULT_BOLD
             txt.textSize = w * 0.26f
             canvas.drawText(value.toString() + "%", w / 2, h / 2 + txt.textSize * 0.35f, txt)
         }
@@ -230,7 +232,7 @@ class UsagePage(private val a: MainActivity) {
         val head = LinearLayout(a)
         head.orientation = LinearLayout.HORIZONTAL
         head.gravity = Gravity.CENTER_VERTICAL
-        head.addView(a.tv("耗电统计", 22f, Theme.text, true), LinearLayout.LayoutParams(0, a.WRAP, 1f))
+        head.addView(a.tv("耗电统计", 19f, Theme.text, true), LinearLayout.LayoutParams(0, a.WRAP, 1f))
         val clear = a.tv("清空", 13.5f, Theme.accent, true)
         clear.setPadding(a.dp(12), a.dp(6), a.dp(4), a.dp(6))
         clear.setOnClickListener { a.confirmResetStats() }
@@ -262,9 +264,9 @@ class UsagePage(private val a: MainActivity) {
         c2.orientation = LinearLayout.HORIZONTAL
         c2.background = Theme.rounded(Theme.card, a.dp(14))
         c2.setPadding(a.dp(8), a.dp(12), a.dp(8), a.dp(12))
-        tvAvg = a.tv("—", 19f, Theme.text, true, true)
-        tvUsed = a.tv("—", 19f, Theme.text, true, true)
-        tvLife = a.tv("—", 19f, Theme.text, true, true)
+        tvAvg = a.tv("—", 17f, Theme.text, true, true)
+        tvUsed = a.tv("—", 17f, Theme.text, true, true)
+        tvLife = a.tv("—", 17f, Theme.text, true, true)
         val names = listOf("平均功耗", "已使用", "理论续航")
         val vals = listOf(tvAvg, tvUsed, tvLife)
         for (i in 0..2) {
@@ -292,22 +294,10 @@ class UsagePage(private val a: MainActivity) {
         view = sv
     }
 
-    private val icons = HashMap<String, Drawable?>()
-
-    /** 取应用真实图标（缓存，避免每次刷新都重新加载）；息屏/未知使用系统自带图标。 */
+    /** 取应用真实图标（共享缓存）；息屏用锁图标，未知/取不到用 Linux 小企鹅。 */
     private fun iconOf(pkg: String): Drawable? {
-        if (icons.size > 40) icons.clear()
-        return icons.getOrPut(pkg) {
-            try {
-                when (pkg) {
-                    "__off__" -> a.getDrawable(android.R.drawable.ic_lock_idle_lock)
-                    "?" -> a.getDrawable(android.R.drawable.ic_menu_help)
-                    else -> a.packageManager.getApplicationIcon(pkg)
-                }
-            } catch (_: Exception) {
-                a.getDrawable(android.R.drawable.sym_def_app_icon)
-            }
-        }
+        if (pkg == "__off__") return a.getDrawable(android.R.drawable.ic_lock_idle_lock)
+        return AppIcons.get(a, if (pkg == "?") "" else pkg)
     }
 
     @Suppress("DEPRECATION")
@@ -334,10 +324,10 @@ class UsagePage(private val a: MainActivity) {
         iv.scaleType = ImageView.ScaleType.FIT_CENTER
         val ic = iconOf(r.pkg)
         if (ic != null) iv.setImageDrawable(ic)
-        row.addView(iv, LinearLayout.LayoutParams(a.dp(40), a.dp(40)))
+        row.addView(iv, LinearLayout.LayoutParams(a.dp(36), a.dp(36)))
         val mid = LinearLayout(a)
         mid.orientation = LinearLayout.VERTICAL
-        val t1 = a.tv(name, 14.5f, Theme.text, true)
+        val t1 = a.tv(name, 13.5f, Theme.text)
         t1.maxLines = 1
         t1.ellipsize = android.text.TextUtils.TruncateAt.END
         mid.addView(t1)
@@ -437,7 +427,7 @@ class ChargePage(private val a: MainActivity) {
         val head = LinearLayout(a)
         head.orientation = LinearLayout.HORIZONTAL
         head.gravity = Gravity.CENTER_VERTICAL
-        head.addView(a.tv("充电统计", 22f, Theme.text, true), LinearLayout.LayoutParams(0, a.WRAP, 1f))
+        head.addView(a.tv("充电统计", 19f, Theme.text, true), LinearLayout.LayoutParams(0, a.WRAP, 1f))
         val clear = a.tv("清空", 13.5f, Theme.accent, true)
         clear.setPadding(a.dp(12), a.dp(6), a.dp(4), a.dp(6))
         clear.setOnClickListener { a.confirmResetStats() }
